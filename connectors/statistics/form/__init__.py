@@ -1,26 +1,7 @@
-"""Form support for descriptive statistics."""
-from ...connector_forms.analytics_controls import AnalyticsControls, columns_argument, generate_call
+"""Analytics form definitions and generation entry point."""
+import json
+from ...connector_forms.analytics_codegen import build_support
 
-KIND = 'statistics.describe'
-GENERATION_FIELDS = {KIND: {'input_variable', 'columns', 'group_columns', 'output_variable'}}
+SPECS = json.loads("{\"describe\":{\"has_data\":true,\"outputs\":null,\"params\":{\"columns\":{\"mode\":\"columns\",\"role\":\"numeric\",\"required\":true},\"group_columns\":{\"mode\":\"columns\",\"role\":\"categorical\",\"required\":false}}},\"distribution\":{\"has_data\":true,\"outputs\":null,\"params\":{\"columns\":{\"mode\":\"columns\",\"role\":\"numeric\",\"required\":true},\"group_columns\":{\"mode\":\"columns\",\"role\":\"categorical\",\"required\":false},\"bins\":{\"mode\":\"value\",\"role\":null,\"required\":true}}},\"correlation\":{\"has_data\":true,\"outputs\":null,\"params\":{\"columns\":{\"mode\":\"columns\",\"role\":\"numeric\",\"required\":true},\"group_columns\":{\"mode\":\"columns\",\"role\":\"categorical\",\"required\":false},\"method\":{\"mode\":\"value\",\"role\":null,\"required\":true}}},\"multicollinearity\":{\"has_data\":true,\"outputs\":null,\"params\":{\"columns\":{\"mode\":\"columns\",\"role\":\"numeric\",\"required\":true},\"group_columns\":{\"mode\":\"columns\",\"role\":\"categorical\",\"required\":false}}},\"compare_groups\":{\"has_data\":true,\"outputs\":null,\"params\":{\"columns\":{\"mode\":\"columns\",\"role\":\"numeric\",\"required\":true},\"group_columns\":{\"mode\":\"columns\",\"role\":\"categorical\",\"required\":true}}},\"hypothesis_test\":{\"has_data\":true,\"outputs\":null,\"params\":{\"column\":{\"mode\":\"column\",\"role\":\"numeric\",\"required\":true},\"group_column\":{\"mode\":\"column\",\"role\":\"categorical\",\"required\":true},\"group_a\":{\"mode\":\"scalar\",\"role\":null,\"required\":true},\"group_b\":{\"mode\":\"scalar\",\"role\":null,\"required\":true},\"method\":{\"mode\":\"value\",\"role\":null,\"required\":true},\"alternative\":{\"mode\":\"value\",\"role\":null,\"required\":true}}},\"effect_size\":{\"has_data\":true,\"outputs\":null,\"params\":{\"column\":{\"mode\":\"column\",\"role\":\"numeric\",\"required\":true},\"group_column\":{\"mode\":\"column\",\"role\":\"categorical\",\"required\":true},\"group_a\":{\"mode\":\"scalar\",\"role\":null,\"required\":true},\"group_b\":{\"mode\":\"scalar\",\"role\":null,\"required\":true},\"method\":{\"mode\":\"value\",\"role\":null,\"required\":true}}}}")
+GENERATION_FIELDS, form_controls, generate = build_support('statistics', SPECS)
 RESET_DEFAULTS_ON_ACTION_CHANGE = ('output_variable',)
-
-
-class Controls(AnalyticsControls):
-    multi_fields = ('columns', 'group_columns')
-    column_roles = {'columns': 'numeric', 'group_columns': 'categorical'}
-
-
-def form_controls(form):
-    return Controls(form)
-
-
-def generate(kind, values, module_path):
-    if kind != KIND:
-        raise ValueError('未対応の統計分析アクションです。')
-    columns = columns_argument(values, 'columns', required=True)
-    groups = columns_argument(values, 'group_columns')
-    if set(columns) & set(groups):
-        raise ValueError('分析対象列とグループ列を分けてください。')
-    return generate_call(values, module_path, 'describe',
-                         {'columns': columns, 'group_columns': groups})
