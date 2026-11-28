@@ -43,10 +43,41 @@ def generate_call(values, module_path, action, parameters):
                        _identifier(values, 'output_variable'), reading=True)
 
 
+def eligible_columns(frame, role):
+    """Return unique, named columns matching the analytics dtype policy."""
+    from pandas.api.types import (
+        infer_dtype, is_bool_dtype, is_float_dtype, is_integer_dtype,
+        is_object_dtype, is_string_dtype,
+    )
+    import pandas as pd
+
+    if role not in ('numeric', 'categorical'):
+        raise ValueError('未対応の列分類です。')
+    if not isinstance(frame, pd.DataFrame):
+        return ()
+    counts = Counter(frame.columns)
+    columns = []
+    for name, dtype in zip(frame.columns, frame.dtypes):
+        if not isinstance(name, str) or not name.strip() or counts[name] != 1:
+            continue
+        if role == 'numeric':
+            allowed = not is_bool_dtype(dtype) and (is_integer_dtype(dtype) or is_float_dtype(dtype))
+        elif is_object_dtype(dtype):
+            # object can hold arbitrary Python values, not only strings.
+            allowed = infer_dtype(frame[name], skipna=True) in ('string', 'unicode')
+        else:
+            allowed = (is_integer_dtype(dtype) or is_bool_dtype(dtype)
+                       or isinstance(dtype, pd.CategoricalDtype) or is_string_dtype(dtype))
+        if allowed:
+            columns.append(name)
+    return tuple(columns)
+
+
 class AnalyticsControls(FormControls):
     """Use the existing Notebook namespace and ipywidgets column controls."""
     multi_fields = ()
     single_fields = ()
+    column_roles = {}
 
     def widget(self, name, label, value):
         if name == 'input_variable':
@@ -55,16 +86,14 @@ class AnalyticsControls(FormControls):
             return self._picker(name, label)
         return None
 
-    def _columns(self):
+    def _columns(self, name):
         form = self.form
         frame = form._namespace.get(form.model.values.get('input_variable'))
-        labels = getattr(frame, 'columns', ())
-        counts = Counter(labels)
-        return tuple(c for c in labels if isinstance(c, str) and c.strip() and counts[c] == 1)
+        return eligible_columns(frame, self.column_roles[name])
 
     def _picker(self, name, label):
         form = self.form
-        columns = self._columns()
+        columns = self._columns(name)
         current = form.model.values[name]
         if name in self.multi_fields:
             try:
@@ -92,7 +121,7 @@ class AnalyticsControls(FormControls):
         if name in self.multi_fields:
             # NotebookForm initially validates the raw tuple as a text value.
             # Store its serialized representation and clear that transient error.
-            if isinstance(value, tuple) and set(value) <= set(self._columns()):
+            if isinstance(value, tuple) and set(value) <= set(self._columns(name)):
                 form.model.set_value(name, encode_columns(value))
                 form._invalid_fields.discard(name)
             return

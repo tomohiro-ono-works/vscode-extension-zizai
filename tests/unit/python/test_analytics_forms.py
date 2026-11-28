@@ -24,7 +24,8 @@ class AnalyticsFormTests(unittest.TestCase):
     def test_statistics_multiple_selection_and_execution(self):
         shared, data, form = self.make_form('statistics', 'describe')
         fields = form.field_widgets
-        self.assertEqual(fields['columns'].options, ('売上', '数量', '区分'))
+        self.assertEqual(fields['columns'].options, ('売上', '数量'))
+        self.assertEqual(fields['group_columns'].options, ('売上', '数量', '区分'))
         fields['columns'].value = ('売上', '数量')
         fields['group_columns'].value = ('区分',)
         self.assertFalse(form.generate_button.disabled)
@@ -63,3 +64,46 @@ class AnalyticsFormTests(unittest.TestCase):
         self.assertEqual(fields['features'].value, ())
         self.assertEqual(fields['target'].value, '')
         self.assertTrue(form.generate_button.disabled)
+
+    def test_dtype_filtered_options(self):
+        shared = source_test_support.REPO / 'connectors'
+        data = pd.DataFrame({
+            'int': pd.Series([1, 2], dtype='int64'),
+            'nullable_int': pd.Series([1, None], dtype='Int64'),
+            'float': pd.Series([1.0, 2.0], dtype='float64'),
+            'nullable_float': pd.Series([1.0, None], dtype='Float64'),
+            'string': pd.Series(['A', 'B'], dtype='string'),
+            'object_string': pd.Series(['A', None], dtype=object),
+            'category': pd.Series(['A', 'B'], dtype='category'),
+            'bool': pd.Series([True, False], dtype=bool),
+            'nullable_bool': pd.Series([True, None], dtype='boolean'),
+            'date': pd.date_range('2026-01-01', periods=2),
+            'timedelta': pd.to_timedelta([1, 2], unit='D'),
+            'complex': [1+1j, 2+2j],
+            'mixed_object': pd.Series(['A', 1], dtype=object),
+            'empty_object': pd.Series([None, None], dtype=object),
+        })
+        numeric = ('int', 'nullable_int', 'float', 'nullable_float')
+        categorical = ('int', 'nullable_int', 'string', 'object_string', 'category',
+                       'bool', 'nullable_bool')
+        form = create_form(shared, namespace={'df': data, 'other': data[['float', 'date']]})
+        self.addCleanup(form.close)
+        form.connector.value = 'machine_learning'
+        form.action.value = 'fit_linear_regression'
+        fields = form.field_widgets
+        fields['input_variable'].value = 'df'
+        self.assertEqual(fields['features'].options, numeric)
+        self.assertEqual(tuple(v for _, v in fields['target'].options), ('', *numeric))
+        self.assertEqual(fields['categories'].options, categorical)
+        fields['categories'].value = ('int',)
+        fields['input_variable'].value = 'other'
+        self.assertEqual(fields['features'].options, ('float',))
+        self.assertEqual(fields['categories'].options, ())
+        self.assertEqual(fields['categories'].value, ())
+        self.assertTrue(fields['categories'].disabled)
+        form.connector.value = 'statistics'
+        form.action.value = 'describe'
+        fields = form.field_widgets
+        fields['input_variable'].value = 'df'
+        self.assertEqual(fields['columns'].options, numeric)
+        self.assertEqual(fields['group_columns'].options, categorical)

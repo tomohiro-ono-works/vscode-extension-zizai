@@ -8,6 +8,7 @@ RESET_DEFAULTS_ON_ACTION_CHANGE = ('output_variable',)
 
 class Controls(AnalyticsControls):
     multi_fields = ('columns', 'group_columns')
+    column_roles = {'columns': 'numeric', 'group_columns': 'categorical'}
 
 
 def form_controls(form):

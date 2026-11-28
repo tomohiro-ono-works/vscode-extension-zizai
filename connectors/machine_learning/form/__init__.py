@@ -11,6 +11,7 @@ RESET_DEFAULTS_ON_ACTION_CHANGE = ('output_variable',)
 class Controls(AnalyticsControls):
     multi_fields = ('features', 'categories')
     single_fields = ('target',)
+    column_roles = {'features': 'numeric', 'target': 'numeric', 'categories': 'categorical'}
 
 
 def form_controls(form):
