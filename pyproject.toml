@@ -21,6 +21,8 @@ excel = ["pandas==3.1.1", "numpy==2.5.4", "openpyxl==3.1.5", "defusedxml==0.7.1"
 fulltext_search = ["pandas==3.1.1", "numpy==2.5.4"]
 python = ["pandas==3.1.1", "numpy==2.5.4"]
 shell = ["pandas==3.1.1", "numpy==2.5.4"]
+statistics = ["pandas==3.1.1", "numpy==2.5.4", "scipy>=1.16,<2", "statsmodels>=0.14.6,<1"]
+machine_learning = ["pandas==3.1.1", "numpy==2.5.4", "scipy>=1.16,<2", "scikit-learn>=1.7,<2", "lightgbm>=4.6,<5", "joblib>=1.5,<2"]
 vector = [
     "duckdb==2.0.0", "pandas==3.1.1", "numpy==2.5.4",
     "sentence-transformers==6.3.0", "torch==2.15.0", "transformers==5.23.0",

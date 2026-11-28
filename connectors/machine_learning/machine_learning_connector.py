@@ -1,5 +1,8 @@
 """Local supervised learning, ranking, validation and parameter search."""
 from itertools import combinations
+import ast
+import operator
+from numbers import Real
 from pathlib import Path
 
 import numpy as np
@@ -79,7 +82,43 @@ def _fit(data, *, estimator, features, target, categories=(), interactions=False
 
 
 def fit_linear_regression(data, *, features, target, categories=(), interactions=False, scale=False, params=None):
-    return _fit(data,estimator=LinearRegression(**(params or {})),features=features,target=target,categories=categories,interactions=interactions,scale=scale)
+    params = dict(params or {})
+    bounds = params.pop('coefficient_bounds', None)
+    total = params.pop('coefficient_sum', None)
+    if bounds is None and total is None:
+        return _fit(data,estimator=LinearRegression(**params),features=features,target=target,categories=categories,interactions=interactions,scale=scale)
+    from scipy.optimize import minimize
+    intercept = params.pop('fit_intercept', True)
+    if params:
+        raise ValueError('制約付き回帰ではfit_interceptのみ追加指定できます。')
+    m = Model(LinearRegression(fit_intercept=intercept),features,categories,interactions,scale)
+    y = _target(data,target,features,categories,'regression')
+    x = m.transform(data,fit=True)
+    n = x.shape[1]
+    if bounds is not None and (not isinstance(bounds,dict) or set(bounds)-set(m.feature_names)):
+        raise ValueError('係数制約は変換後の説明変数名で指定してください。')
+    limits = []
+    for name in m.feature_names:
+        lo,hi = (bounds or {}).get(name,(None,None))
+        if any(v is not None and (not isinstance(v,Real) or not np.isfinite(v)) for v in (lo,hi)) or (lo is not None and hi is not None and lo>hi):
+            raise ValueError('係数の上下限が不正です。')
+        limits.append((lo,hi))
+    if total is not None and (not isinstance(total,Real) or not np.isfinite(total)):
+        raise ValueError('係数合計は有限数を指定してください。')
+    design = np.column_stack([x,np.ones(len(x))]) if intercept else x
+    initial = np.linalg.lstsq(design,y,rcond=None)[0]
+    constraints = [] if total is None else [{'type':'eq','fun':lambda w: w[:n].sum()-total}]
+    result = minimize(lambda w: np.mean((design@w-y)**2), initial,
+                      jac=lambda w: 2*design.T@(design@w-y)/len(y),
+                      bounds=limits+([(None,None)] if intercept else []),
+                      constraints=constraints,method='SLSQP',
+                      options={'maxiter':1000,'ftol':1e-10})
+    if not result.success:
+        raise ValueError('係数制約を満たす回帰に失敗しました: '+result.message)
+    m.estimator.coef_ = result.x[:n]
+    m.estimator.intercept_ = result.x[n] if intercept else 0.
+    m.estimator.n_features_in_ = n
+    return m
 
 
 def fit_logistic_regression(data, *, features, target, categories=(), interactions=False, scale=False, params=None):
@@ -165,12 +204,37 @@ def inspect_model(model):
     raise ValueError('係数・重要度を取得できません。')
 
 
+def _formula(expression, values):
+    """Evaluate arithmetic over metric names or metrics['hit@1']; no eval."""
+    binary = {ast.Add:operator.add,ast.Sub:operator.sub,ast.Mult:operator.mul,ast.Div:operator.truediv}
+    unary = {ast.UAdd:operator.pos,ast.USub:operator.neg}
+    if len(expression)>1000:
+        raise ValueError('評価式が長すぎます。')
+    try:
+        root=ast.parse(expression,mode='eval')
+        def visit(node):
+            if isinstance(node,ast.Constant) and type(node.value) in (int,float):
+                return float(node.value)
+            if isinstance(node,ast.Name):
+                return float(values[node.id])
+            if isinstance(node,ast.Subscript) and isinstance(node.value,ast.Name) and node.value.id=='metrics' and isinstance(node.slice,ast.Constant) and isinstance(node.slice.value,str):
+                return float(values[node.slice.value])
+            if isinstance(node,ast.BinOp) and type(node.op) in binary:
+                return binary[type(node.op)](visit(node.left),visit(node.right))
+            if isinstance(node,ast.UnaryOp) and type(node.op) in unary:
+                return unary[type(node.op)](visit(node.operand))
+            raise ValueError('評価式は指標名と四則演算のみ指定できます。')
+        return visit(root.body)
+    except (SyntaxError,KeyError,ZeroDivisionError,OverflowError) as error:
+        raise ValueError('評価式を確認してください。') from error
+
+
 def _metric_frame(values, custom_metrics=None, data=None):
     values = dict(values)
     for name, fn in (custom_metrics or {}).items():
-        if name in values or not callable(fn):
+        if name in values or not (callable(fn) or isinstance(fn,str)):
             raise ValueError('カスタム指標名の重複または関数の指定エラーです。')
-        values[name] = float(fn(data.copy(),values.copy()))
+        values[name] = float(fn(data.copy(),values.copy()) if callable(fn) else _formula(fn,values))
     return pd.DataFrame({'metric':list(values),'value':list(values.values())})
 
 
@@ -264,11 +328,65 @@ def cross_validation(data, *, fit_function, fit_kwargs, task='regression', group
             'predictions_df':pd.concat(predictions,ignore_index=True)}
 
 
-def optimize_parameters(data, *, fit_function, fit_kwargs, parameter_space, metric, direction='maximize', search='grid', n_trials=30, task='regression',group_column=None,folds=5,k=5,custom_metrics=None,random_state=42):
+def _parameter_values(space):
+    """Expand discrete lists or bounded numeric grids."""
+    result = {}
+    for name,spec in space.items():
+        if isinstance(spec,dict):
+            lo,hi = spec['min'],spec['max']
+            steps = spec.get('steps',11)
+            kind = spec.get('type','float')
+            if not all(isinstance(v,Real) and np.isfinite(v) for v in (lo,hi)) or lo>hi or type(steps) is not int or steps<2 or kind not in ('int','float'):
+                raise ValueError('パラメータの範囲指定が不正です。')
+            if kind=='int' and (int(lo)!=lo or int(hi)!=hi):
+                raise ValueError('整数範囲の上下限は整数にしてください。')
+            grid = np.linspace(lo,hi,steps)
+            result[name] = sorted(set(int(round(v)) for v in grid)) if kind=='int' else grid.tolist()
+        elif isinstance(spec,list) and spec:
+            result[name] = spec
+        else:
+            raise ValueError('探索候補は空でない配列または範囲です。')
+    return result
+
+
+def optimize_parameters(data, *, fit_function, fit_kwargs, parameter_space, metric, direction='maximize', search='grid', n_trials=30, task='regression',group_column=None,folds=5,k=5,custom_metrics=None,random_state=42, explore_features=False, sum_constraints=None):
     if direction not in ('maximize','minimize') or search not in ('grid','random'):
         raise ValueError('探索方式または方向が不正です。')
-    candidates = ParameterGrid(parameter_space) if search=='grid' else ParameterSampler(parameter_space,n_iter=n_trials,random_state=random_state)
-    return _search(data,fit_function,fit_kwargs,({'params':{**fit_kwargs.get('params',{}),**p}} for p in candidates),metric,direction,task,group_column,folds,k,custom_metrics,random_state)
+    space = _parameter_values(parameter_space)
+    params = ParameterGrid(space)
+    features = fit_kwargs['features']
+    subsets = [list(c) for n in range(1,len(features)+1) for c in combinations(features,n)] if explore_features else [list(features)]
+    def valid(p):
+        for constraint in sum_constraints or []:
+            names = constraint['parameters']
+            total = constraint['sum']
+            if not names or len(set(names))!=len(names) or not all(n in p and isinstance(p[n],Real) for n in names):
+                raise ValueError('合計制約には数値の探索パラメータを指定してください。')
+            if not np.isclose(sum(p[n] for n in names),total,rtol=0,atol=1e-8):
+                return False
+        return True
+    def changes():
+        for p in params:
+            merged = {**(fit_kwargs.get('params') or {}),**p}
+            if valid(merged):
+                for subset in subsets:
+                    yield {'params':merged,'features':subset}
+    candidates = changes()
+    if search=='random':
+        # Reservoir sample the feasible joint search space without storing it.
+        if type(n_trials) is not int or n_trials<1:
+            raise ValueError('探索回数は正の整数です。')
+        rng = np.random.default_rng(random_state)
+        sample = []
+        for i,candidate in enumerate(candidates):
+            if i<n_trials:
+                sample.append(candidate)
+            else:
+                j = rng.integers(i+1)
+                if j<n_trials:
+                    sample[j] = candidate
+        candidates = sample
+    return _search(data,fit_function,fit_kwargs,candidates,metric,direction,task,group_column,folds,k,custom_metrics,random_state)
 
 
 def select_features(data, *, fit_function,fit_kwargs,metric,direction='maximize',task='regression',group_column=None,folds=5,k=5,custom_metrics=None,random_state=42):
@@ -283,14 +401,20 @@ def _search(data,fit_function,fit_kwargs,candidates,metric,direction,task,group_
     rows, best, best_result = [],None,None
     for i,change in enumerate(candidates,1):
         kwargs = {**fit_kwargs,**change}
-        result = cross_validation(data,fit_function=fit_function,fit_kwargs=kwargs,task=task,group_column=group_column,folds=folds,k=k,custom_metrics=custom_metrics,random_state=random_state)
-        values = result['metrics_df'].set_index('metric')['mean'].to_dict()
-        value = values[metric]
-        rows.append({'trial':i,**change,**values})
+        try:
+            result = cross_validation(data,fit_function=fit_function,fit_kwargs=kwargs,task=task,group_column=group_column,folds=folds,k=k,custom_metrics=custom_metrics,random_state=random_state)
+            values = result['metrics_df'].set_index('metric')['mean'].to_dict()
+            if metric not in values:
+                raise ValueError('評価指標が存在しません: '+metric)
+            value = values[metric]
+        except (ValueError,TypeError) as error:
+            rows.append({'trial':i,**change,'status':'failed','error':str(error)})
+            continue
+        rows.append({'trial':i,**change,**values,'status':'ok'})
         if np.isfinite(value) and (best is None or (value>best[0] if direction=='maximize' else value<best[0])):
             best = (value,kwargs,change,i); best_result = result
     if best is None:
-        raise ValueError('有効な探索結果がありません。')
+        raise ValueError('有効な探索結果がありません。'+ (' '+str(rows[0].get('error','')) if rows else ' 制約に一致する候補がありません。'))
     return {'model':fit_function(data,**best[1]),'best_params_df':pd.DataFrame([{'trial':best[3],**best[2],metric:best[0]}]),
             'trials_df':pd.DataFrame(rows),**best_result}
 
