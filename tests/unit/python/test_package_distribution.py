@@ -86,7 +86,7 @@ with patch.dict(os.environ, settings), patch('zizai.core.connector_config._site_
             name = next(n for n in archive.namelist() if n.endswith('.dist-info/METADATA'))
             metadata = Parser().parsestr(archive.read(name).decode('utf-8'))
         requirements = metadata.get_all('Requires-Dist')
-        self.assertEqual(len(requirements), 31)
+        self.assertEqual(len(requirements), 41)
         forms = [item for item in requirements if 'extra == "forms"' in item]
         csv = [item for item in requirements if 'extra == "csv"' in item]
         python_extra = [item for item in requirements if 'extra == "python"' in item]
@@ -98,6 +98,10 @@ with patch.dict(os.environ, settings), patch('zizai.core.connector_config._site_
         excel = [item for item in requirements if 'extra == "excel"' in item]
         fulltext = [item for item in requirements if 'extra == "fulltext-search"' in item]
         vector = [item for item in requirements if 'extra == "vector"' in item]
+        statistics = [item for item in requirements if 'extra == "statistics"' in item]
+        machine_learning = [item for item in requirements if 'extra == "machine-learning"' in item]
+        self.assertEqual(len(statistics), 4)
+        self.assertEqual(len(machine_learning), 6)
         self.assertEqual(len(forms), 2)
         self.assertEqual(len(csv), 2)
         self.assertTrue(any(item.startswith('pandas==3.1.1') for item in csv))
