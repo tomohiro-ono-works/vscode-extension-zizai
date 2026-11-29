@@ -9,6 +9,7 @@ from .pandas_table_codegen import (
     aggregate_sample, column_names, reshape_sample,
 )
 from ...row_preview import MAX_ROWS, _close_widgets
+from ...connector_forms.checkbox_dropdown import CheckboxDropdown
 from .value_editor import _dropdown
 
 
@@ -267,58 +268,6 @@ class CombineEditor(TableEditor):
         return settings
 
 
-class MultiColumnDropdown:
-    def __init__(self, label, columns, on_change):
-        self.label = label
-        self._columns = tuple(columns)
-        self._on_change = on_change
-        self.heading = widgets.Label(value=label)
-        self.heading.add_class('widget-label')
-        self.heading.add_class('zizai-column-picker-label')
-        self.toggle = widgets.ToggleButton(
-            description='選択してください', icon='chevron-down', tooltip=f'{label}を選択',
-            layout=widgets.Layout(width='100%'))
-        self.toggle.add_class('zizai-column-picker-toggle')
-        self.options = widgets.VBox(layout=widgets.Layout(width='100%', display='none'))
-        self.options.add_class('zizai-column-picker-options')
-        self.root = widgets.VBox([self.heading, self.toggle])
-        self.root.add_class('zizai-column-picker')
-        self.toggle.observe(self._toggle, names='value')
-
-    @property
-    def value(self):
-        return tuple(option.description for option in self.options.children if option.value)
-
-    def _toggle(self, change):
-        is_open = change['new']
-        if is_open and not self.options.children:
-            options = [widgets.Checkbox(description=column, indent=False, layout=widgets.Layout(width='100%'))
-                       for column in self._columns]
-            for option in options:
-                option.observe(self._summarize, names='value')
-            self.options.children = tuple(options)
-        if is_open:
-            self.root.add_class('zizai-column-picker-open')
-        else:
-            self.root.remove_class('zizai-column-picker-open')
-        self.options.layout.display = '' if is_open else 'none'
-        self.toggle.icon = 'chevron-up' if is_open else 'chevron-down'
-
-    def _summarize(self, _change):
-        choices = self.value
-        if len(choices) == 1:
-            self.toggle.description = choices[0]
-        elif choices:
-            self.toggle.description = f'{len(choices)}列を選択'
-        else:
-            self.toggle.description = '選択してください'
-        self.toggle.tooltip = f'{self.label}　{"、".join(choices)}' if choices else f'{self.label}を選択'
-        self._on_change()
-
-    def close(self):
-        _close_widgets([*self.options.children, self.options, self.heading, self.toggle, self.root])
-
-
 class ReshapeMenuRow(widgets.HBox):
     _view_name = Unicode('ReshapeMenuView').tag(sync=True)
     _view_module = Unicode('zizai-row-preview').tag(sync=True)
@@ -330,10 +279,11 @@ class ReshapeEditor(TableEditor):
         super().__init__(source, on_change)
         self._sample = source.head(MAX_ROWS).copy()
         self.mode = _dropdown('操作', [('ピボット', 'pivot'), ('アンピボット', 'unpivot')], value='pivot')
-        self.keep = MultiColumnDropdown('残す列', self.columns, self.refresh)
-        self.pivot_by = MultiColumnDropdown('ピボットする列', self.columns, self.refresh)
-        self.measures = MultiColumnDropdown('集計列', self.columns, self.refresh)
-        self.unpivot_by = MultiColumnDropdown('アンピボットする列', self.columns, self.refresh)
+        choices = [(name, name) for name in self.columns]
+        self.keep = CheckboxDropdown('残す列', choices, inline=False)
+        self.pivot_by = CheckboxDropdown('ピボットする列', choices, inline=False)
+        self.measures = CheckboxDropdown('集計列', choices, inline=False)
+        self.unpivot_by = CheckboxDropdown('アンピボットする列', choices, inline=False)
         self.pickers = (self.keep, self.pivot_by, self.measures, self.unpivot_by)
         self.method = _dropdown('集計方法', [('集計なし', 'none'),
                                           *((label, method) for method, label in AGGREGATIONS.items())], value='none')
@@ -355,6 +305,7 @@ class ReshapeEditor(TableEditor):
                             self.results, self.settings_row, self.menu_row])
         for picker in self.pickers:
             picker.toggle.observe(self._show_picker, names='value')
+            picker.observe(self.refresh, names='value')
         for field in (self.method, self.key_name, self.value_name):
             field.observe(self.refresh, names='value')
         self.mode.observe(self._show_mode, names='value')
@@ -367,9 +318,9 @@ class ReshapeEditor(TableEditor):
             for picker in self.pickers:
                 if picker is not selected:
                     picker.toggle.value = False
-            self.menu_row.children = (selected.options,)
+            self.menu_row.children = (selected.menu,)
             self.menu_row.layout.display = ''
-        elif self.menu_row.children == (selected.options,):
+        elif self.menu_row.children == (selected.menu,):
             self.menu_row.children = ()
             self.menu_row.layout.display = 'none'
 
@@ -377,10 +328,10 @@ class ReshapeEditor(TableEditor):
         for picker in self.pickers:
             picker.toggle.value = False
         if self.mode.value == 'pivot':
-            rest = (self.pivot_by.root, self.measures.root, self.method)
+            rest = (self.pivot_by, self.measures, self.method)
         else:
-            rest = (self.unpivot_by.root, self.key_name, self.value_name)
-        self.settings_row.children = (self.mode, self.keep.root, *rest)
+            rest = (self.unpivot_by, self.key_name, self.value_name)
+        self.settings_row.children = (self.mode, self.keep, *rest)
         self.refresh()
 
     def settings(self):

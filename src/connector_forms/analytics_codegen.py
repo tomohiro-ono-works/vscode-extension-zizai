@@ -45,7 +45,7 @@ def _convert(values, key, spec):
         return _literal(values[key])
     text = _text(values,key,required=spec['required'])
     if mode == 'ref':
-        return _name(text)
+        return _name(text) if text.strip() else ast.Constant(None)
     if mode == 'refs':
         mapping = _json(text or '{}')
         if not isinstance(mapping,dict) or (spec['required'] and not mapping):
@@ -125,8 +125,11 @@ def build_support(connector, specs):
             raise ValueError('未対応の分析アクションです。')
         action = kind.split('.',1)[1]
         spec = specs[action]
-        _check_columns(values,spec['params'])
-        params = {k:_convert(values,k,p) for k,p in spec['params'].items()}
+        evaluation = spec.get('optional_evaluation', {}) if not values.get('evaluate', True) else {}
+        active_params = {k:p for k,p in spec['params'].items() if k not in evaluation.get('params', ())}
+        _check_columns(values,active_params)
+        params = {k:_convert(values,k,p) for k,p in active_params.items()}
+        params.update({k:_literal(v) for k,v in spec.get('fixed', {}).items()})
         if spec['has_data']:
             params['data'] = _name(_identifier(values,'input_variable'))
         if 'params' in params:
@@ -146,7 +149,9 @@ def build_support(connector, specs):
             raise ValueError('信頼水準は0〜1の間にしてください。')
         if action=='load_model' and not values['trusted']:
             raise ValueError('信頼できるモデルファイルのみ読み込めます。')
-        output = {k:_identifier(values,'output_'+k) for k in spec['outputs']} if spec['outputs'] else {'result':_identifier(values,'output_variable')}
+        output = ({k:_identifier(values,'output_'+k) for k in spec['outputs']
+                   if k not in evaluation.get('outputs', ())} if spec['outputs']
+                  else {'result':_identifier(values,'output_variable')})
         if len(set(output.values())) != len(output):
             raise ValueError('出力変数名を重複なく指定してください。')
         reserved = set(output.values()) | {n.id for node in params.values() for n in ast.walk(node) if isinstance(n,ast.Name)}
@@ -175,10 +180,14 @@ def build_support(connector, specs):
                 raise ValueError('分類評価には分類モデルを指定してください。')
             params['fit_function'] = ast.Attribute(value=ast.Name(id=alias,ctx=ast.Load()),attr=algorithm,ctx=ast.Load())
             params['fit_kwargs'] = ast.Dict(keys=[ast.Constant(k) for k in fit],values=list(fit.values()))
-        call = ast.Call(func=ast.Attribute(value=ast.Name(id=alias,ctx=ast.Load()),attr=action,ctx=ast.Load()),args=[],keywords=[ast.keyword(arg=k,value=v) for k,v in params.items()])
+        call = ast.Call(func=ast.Attribute(value=ast.Name(id=alias,ctx=ast.Load()),attr=spec.get('function', action),ctx=ast.Load()),args=[],keywords=[ast.keyword(arg=k,value=v) for k,v in params.items()])
         def assign(name,node):
             return ast.Assign(targets=[ast.Name(id=name,ctx=ast.Store())],value=node)
-        if spec['outputs']:
+        if spec['outputs'] and len(output) == 1:
+            key, name = next(iter(output.items()))
+            body.extend([assign(name, ast.Subscript(value=call, slice=ast.Constant(key), ctx=ast.Load())),
+                         ast.Expr(value=_name(name))])
+        elif spec['outputs']:
             temp = '_zizai_analytics_result'
             while temp in reserved:
                 temp = '_'+temp

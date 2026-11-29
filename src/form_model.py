@@ -1,6 +1,7 @@
 """Selection and placeholder generation; no GUI, kernel or business execution."""
 from copy import deepcopy
 from pathlib import Path
+from .connector_codegen import describe_generated_variables, format_python_calls
 from .form_definition import valid_value
 from .connector_forms import form_support, generation_support
 
@@ -96,5 +97,9 @@ class FormModel:
             connector = self.definition['connectors'][self.connector]
             kind = self.actions[self.action]['generation']
             generate_code = generation_support(kind).generate
-            return generate_code(kind, self.values, connector.get('module_path'))
+            code = generate_code(kind, self.values, connector.get('module_path'))
+            if code.startswith('%%'):
+                return code
+            return describe_generated_variables(format_python_calls(code), self.fields, self.values,
+                                                self.actions[self.action]['label'])
         return '{' + self.definition['output_template'].format(connector=self.connector, action=self.action) + '}'

@@ -242,7 +242,7 @@
 .zizai-form .zizai-reshape-menu {z-index:1;pointer-events:none}
 .zizai-form .zizai-reshape-menu .zizai-column-picker-options {pointer-events:auto}
 .zizai-form .zizai-reshape-settings > .jupyter-widgets {width:100% !important;min-width:0}
-.zizai-form .zizai-column-picker-label {min-height:19.5px}
+.zizai-form .zizai-column-picker-label {min-height:19.5px;margin-bottom:7px}
 .zizai-form button.zizai-column-picker-toggle {
   text-align:left;padding:0 10px;color:#27372f;background:#fff;border-color:var(--zizai-border);
   font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap

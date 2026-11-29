@@ -1,49 +1,49 @@
 {
   "ZizAIを読み込む": {
     "scope": "python",
-    "prefix": "@zizai_load",
+    "prefix": "@ziz_load",
     "body": [
-      "%load_ext zizai.forms"
+      "%load_ext ziz.forms"
     ],
     "description": "このカーネルでZizAIを使えるようにする"
   },
   "ZizAIフォームを開く": {
     "scope": "python",
-    "prefix": "@zizai_form",
+    "prefix": "@ziz_form",
     "body": [
-      "%zizai_form"
+      "%ziz_form"
     ],
     "description": "ZizAIのフォームを表示する"
   },
   "BigQueryフォームを開く": {
     "scope": "python",
-    "prefix": "@zizai_bq",
+    "prefix": "@bq",
     "body": [
-      "%zizai_bq"
+      "%bq"
     ],
     "description": "BigQueryを選択したフォームを開く"
   },
   "DuckDBフォームを開く": {
     "scope": "python",
-    "prefix": "@zizai_duck",
+    "prefix": "@duck",
     "body": [
-      "%zizai_duck"
+      "%duck"
     ],
     "description": "DuckDBを選択したフォームを開く"
   },
   "CSVフォームを開く": {
     "scope": "python",
-    "prefix": "@zizai_csv",
+    "prefix": "@csv",
     "body": [
-      "%zizai_csv"
+      "%csv"
     ],
     "description": "CSVを選択したフォームを開く"
   },
   "Excelフォームを開く": {
     "scope": "python",
-    "prefix": "@zizai_excel",
+    "prefix": "@excel",
     "body": [
-      "%zizai_excel"
+      "%excel"
     ],
     "description": "Excelを選択したフォームを開く"
   }

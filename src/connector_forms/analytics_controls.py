@@ -96,15 +96,15 @@ class AnalyticsControls(FormControls):
         columns = self._columns(name)
         current = form.model.values[name]
         if name in self.multi_fields:
+            from .checkbox_dropdown import CheckboxDropdown
+
             try:
                 saved = decode_columns(current)
             except ValueError:
                 saved = []
             selected = tuple(c for c in saved if c in columns)
             form.model.set_value(name, encode_columns(selected))
-            picker = form._widgets.SelectMultiple(
-                description=label, options=columns, value=selected,
-                rows=max(2, min(8, len(columns))), disabled=not columns)
+            picker = CheckboxDropdown(label, ((column, column) for column in columns), value=selected)
         else:
             selected = current if current in columns else ''
             form.model.set_value(name, selected)

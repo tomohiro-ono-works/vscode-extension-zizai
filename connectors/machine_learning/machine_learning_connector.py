@@ -4,6 +4,7 @@ import ast
 import operator
 from numbers import Real
 from pathlib import Path
+from random import Random
 
 import numpy as np
 import pandas as pd
@@ -11,7 +12,7 @@ from sklearn import metrics
 from sklearn.linear_model import LinearRegression, LogisticRegression
 from sklearn.tree import DecisionTreeClassifier, DecisionTreeRegressor
 from sklearn.ensemble import RandomForestClassifier, RandomForestRegressor
-from sklearn.model_selection import GroupKFold, KFold, ParameterGrid, ParameterSampler, StratifiedKFold
+from sklearn.model_selection import GroupKFold, KFold, ParameterGrid, StratifiedKFold
 from sklearn.preprocessing import OneHotEncoder, StandardScaler
 
 
@@ -324,7 +325,11 @@ def cross_validation(data, *, fit_function, fit_kwargs, task='regression', group
         m = _evaluate(p,task,target,group_column,k,custom_metrics)
         rows.append(m.assign(fold=i)); predictions.append(p.assign(fold=i))
     validation = pd.concat(rows,ignore_index=True)
-    return {'validation_df':validation,'metrics_df':validation.groupby('metric',sort=False).value.agg(['mean','std']).reset_index(),
+    finite = validation.assign(value=validation['value'].where(np.isfinite(validation['value'])))
+    summary = finite.groupby('metric', sort=False)['value'].agg(
+        mean='mean', std='std', valid_folds='count', total_folds='size',
+    ).reset_index()
+    return {'validation_df':validation,'metrics_df':summary,
             'predictions_df':pd.concat(predictions,ignore_index=True)}
 
 
@@ -349,13 +354,50 @@ def _parameter_values(space):
     return result
 
 
+def _random_changes(grid, features, *, explore_features, base_params, valid, constrained, n_trials, seed):
+    if type(n_trials) is not int or n_trials < 1:
+        raise ValueError('探索回数は正の整数です。')
+    subset_count = (1 << len(features)) - 1 if explore_features else 1
+    total = len(grid) * subset_count
+    attempts = min(total, max(1000, 10 * n_trials) if constrained else n_trials)
+    rng = Random(seed)
+    swapped = {}
+    sampled = []
+    for position in range(attempts):
+        # A partial shuffle samples indices without listing the Cartesian product.
+        draw = rng.randrange(position, total)
+        index = swapped.get(draw, draw)
+        previous = swapped.pop(position, position)
+        if draw != position:
+            swapped[draw] = previous
+        param_index, subset_index = divmod(index, subset_count)
+        params = {**base_params, **grid[param_index]}
+        if not valid(params):
+            continue
+        mask = subset_index + 1
+        subset = [name for i, name in enumerate(features) if mask & (1 << i)] if explore_features else list(features)
+        sampled.append({'params': params, 'features': subset})
+        if len(sampled) == n_trials:
+            return sampled
+    if attempts < total:
+        raise ValueError(f'合計制約を満たす候補が{attempts}件の抽出で{len(sampled)}件しか見つかりませんでした。探索回数か制約を見直してください。')
+    return sampled
+
+
 def optimize_parameters(data, *, fit_function, fit_kwargs, parameter_space, metric, direction='maximize', search='grid', n_trials=30, task='regression',group_column=None,folds=5,k=5,custom_metrics=None,random_state=42, explore_features=False, sum_constraints=None):
-    if direction not in ('maximize','minimize') or search not in ('grid','random'):
-        raise ValueError('探索方式または方向が不正です。')
+    candidates = _parameter_candidates(fit_kwargs, parameter_space, search, n_trials,
+                                       random_state, explore_features, sum_constraints)
+    return _search(data,fit_function,fit_kwargs,candidates,metric,direction,task,group_column,folds,k,custom_metrics,random_state)
+
+
+def _parameter_candidates(fit_kwargs, parameter_space, search, n_trials,
+                          random_state, explore_features, sum_constraints):
+    if search not in ('grid', 'random'):
+        raise ValueError('探索方式が不正です。')
     space = _parameter_values(parameter_space)
     params = ParameterGrid(space)
     features = fit_kwargs['features']
-    subsets = [list(c) for n in range(1,len(features)+1) for c in combinations(features,n)] if explore_features else [list(features)]
+    base_params = fit_kwargs.get('params') or {}
     def valid(p):
         for constraint in sum_constraints or []:
             names = constraint['parameters']
@@ -367,26 +409,17 @@ def optimize_parameters(data, *, fit_function, fit_kwargs, parameter_space, metr
         return True
     def changes():
         for p in params:
-            merged = {**(fit_kwargs.get('params') or {}),**p}
+            merged = {**base_params, **p}
             if valid(merged):
-                for subset in subsets:
-                    yield {'params':merged,'features':subset}
+                subsets = (combinations(features, n) for n in range(1, len(features) + 1)) if explore_features else ((features,),)
+                for size in subsets:
+                    for subset in size:
+                        yield {'params':merged,'features':list(subset)}
     candidates = changes()
     if search=='random':
-        # Reservoir sample the feasible joint search space without storing it.
-        if type(n_trials) is not int or n_trials<1:
-            raise ValueError('探索回数は正の整数です。')
-        rng = np.random.default_rng(random_state)
-        sample = []
-        for i,candidate in enumerate(candidates):
-            if i<n_trials:
-                sample.append(candidate)
-            else:
-                j = rng.integers(i+1)
-                if j<n_trials:
-                    sample[j] = candidate
-        candidates = sample
-    return _search(data,fit_function,fit_kwargs,candidates,metric,direction,task,group_column,folds,k,custom_metrics,random_state)
+        candidates = _random_changes(params, features, explore_features=explore_features, base_params=base_params,
+                                     valid=valid, constrained=bool(sum_constraints), n_trials=n_trials, seed=random_state)
+    return candidates
 
 
 def select_features(data, *, fit_function,fit_kwargs,metric,direction='maximize',task='regression',group_column=None,folds=5,k=5,custom_metrics=None,random_state=42):
@@ -403,9 +436,13 @@ def _search(data,fit_function,fit_kwargs,candidates,metric,direction,task,group_
         kwargs = {**fit_kwargs,**change}
         try:
             result = cross_validation(data,fit_function=fit_function,fit_kwargs=kwargs,task=task,group_column=group_column,folds=folds,k=k,custom_metrics=custom_metrics,random_state=random_state)
-            values = result['metrics_df'].set_index('metric')['mean'].to_dict()
-            if metric not in values:
+            summary = result['metrics_df'].set_index('metric')
+            if metric not in summary.index:
                 raise ValueError('評価指標が存在しません: '+metric)
+            valid_folds, total_folds = (int(summary.at[metric, column]) for column in ('valid_folds', 'total_folds'))
+            if valid_folds != total_folds:
+                raise ValueError(f'評価指標 {metric} の有効な分割は {valid_folds}/{total_folds} 件です。全分割での評価が必要です。')
+            values = summary['mean'].to_dict()
             value = values[metric]
         except (ValueError,TypeError) as error:
             rows.append({'trial':i,**change,'status':'failed','error':str(error)})
@@ -421,6 +458,104 @@ def _search(data,fit_function,fit_kwargs,candidates,metric,direction,task,group_
 
 def compare_models(results):
     return pd.concat([frame.assign(model=name) for name,frame in results.items()],ignore_index=True)
+
+
+def _model_trainer(task, algorithm):
+    trees = {'fit_decision_tree': fit_decision_tree, 'fit_random_forest': fit_random_forest}
+    available = {
+        'classification': {'fit_logistic_regression': fit_logistic_regression, **trees},
+        'regression': {'fit_linear_regression': fit_linear_regression, **trees},
+    }
+    try:
+        trainer = available[task][algorithm]
+    except KeyError as error:
+        raise ValueError(f'{task}で選べる学習アルゴリズムを指定してください: {algorithm}') from error
+    return trainer, {'task': task} if algorithm in trees else {}
+
+
+def evaluate_model_candidates(data, *, task, algorithms, features, target, categories=(),
+                              interactions=False, scale=False, model_settings=None, metric,
+                              direction, folds=5, group_column=None, random_state=42,
+                              search='grid', n_trials=30, explore_features=False, custom_metrics=None):
+    """Compare parameter sets on matching folds. Return a table without a final fitted model."""
+    if not algorithms or len(set(algorithms)) != len(algorithms):
+        raise ValueError('学習アルゴリズムを重複なく1つ以上選択してください。')
+    if direction not in ('maximize', 'minimize'):
+        raise ValueError('評価指標の方向を指定してください。')
+    settings = {} if model_settings is None else model_settings
+    if not isinstance(settings, dict) or settings.keys() - set(algorithms):
+        raise ValueError('候補設定には選択済みのアルゴリズムだけを指定してください。')
+
+    rows = []
+    for algorithm in algorithms:
+        trainer, extra = _model_trainer(task, algorithm)
+        config = settings.get(algorithm, {})
+        if not isinstance(config, dict) or config.keys() - {'params', 'parameter_space', 'sum_constraints'}:
+            raise ValueError(f'{algorithm} の設定には params、parameter_space、sum_constraints が使えます。')
+        fixed = config.get('params', {})
+        space = config.get('parameter_space', {})
+        if not isinstance(fixed, dict) or not isinstance(space, dict):
+            raise ValueError('固定パラメータと探索候補をJSONオブジェクトで指定してください。')
+        fit_kwargs = dict(features=features, target=target, categories=categories,
+                          interactions=interactions, scale=scale, params=fixed, **extra)
+        candidates = _parameter_candidates(fit_kwargs, space, search, n_trials, random_state,
+                                           explore_features, config.get('sum_constraints'))
+        for change in candidates:
+            row = dict(trial=len(rows) + 1, algorithm=algorithm, target=target, task=task,
+                       categories=list(categories), interactions=interactions, scale=scale,
+                       group_column=group_column, folds=folds, random_state=random_state,
+                       metric=metric, value=np.nan, valid_folds=0, status='failed', error='', **change)
+            try:
+                result = cross_validation(data, fit_function=trainer, fit_kwargs={**fit_kwargs, **change},
+                                          task=task, group_column=group_column, folds=folds,
+                                          random_state=random_state, custom_metrics=custom_metrics)
+                summary = result['metrics_df'].set_index('metric')
+                row.update({f'mean_{name}': value for name, value in summary['mean'].items()})
+                if metric not in summary.index:
+                    raise ValueError(f'評価指標が存在しません: {metric}')
+                row['valid_folds'] = int(summary.at[metric, 'valid_folds'])
+                if row['valid_folds'] != folds:
+                    raise ValueError(f'評価指標 {metric} の有効な分割は {row["valid_folds"]}/{folds} 件です。')
+                row.update(value=summary.at[metric, 'mean'], status='ok')
+            except (ValueError, TypeError) as error:
+                row['error'] = str(error)
+            rows.append(row)
+    if not rows:
+        raise ValueError('制約に一致する候補がありません。')
+    table = pd.DataFrame(rows)
+    table['rank'] = table['value'].rank(method='min', ascending=direction == 'minimize').astype('Int64')
+    return table
+
+
+def train_model(data, *, task, algorithm, features, target, categories=(), interactions=False,
+                scale=False, params=None, file_path='', evaluate=False, folds=5, group_column=None,
+                random_state=42, custom_metrics=None):
+    """Fit one fixed configuration on all rows after optional cross-validation."""
+    trainer, extra = _model_trainer(task, algorithm)
+    fit_kwargs = dict(features=features, target=target, categories=categories,
+                      interactions=interactions, scale=scale, params=params, **extra)
+    results = (cross_validation(data, fit_function=trainer, fit_kwargs=fit_kwargs, task=task,
+                                group_column=group_column, folds=folds, random_state=random_state,
+                                custom_metrics=custom_metrics) if evaluate else {})
+    model = trainer(data, **fit_kwargs)
+    if isinstance(file_path, str):
+        file_path = file_path.strip()
+    if file_path:
+        save_model(model, file_path=file_path)
+    return {'model': model, **results}
+
+
+def apply_model(data, *, model=None, file_path='', trusted=False, score_column='score',
+                group_column=None, rank_column='rank', threshold=.5):
+    """Apply a model already in memory or load a trusted saved model before use."""
+    if isinstance(file_path, str):
+        file_path = file_path.strip()
+    if (model is not None) == bool(file_path):
+        raise ValueError('学習済みモデルの変数かファイルのいずれかを指定してください。')
+    if model is None:
+        model = load_model(file_path=file_path, trusted=trusted)
+    return predict(data, model=model, score_column=score_column, group_column=group_column,
+                   rank_column=rank_column, threshold=threshold)
 
 
 def bootstrap(data, *, metric_function, group_column=None,n_trials=1000,confidence=.95,random_state=42):

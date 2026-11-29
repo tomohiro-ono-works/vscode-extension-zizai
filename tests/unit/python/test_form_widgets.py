@@ -192,7 +192,7 @@ class FormWidgetTests(unittest.TestCase):
         self.assertEqual(form.details.children, controls)
         self.assertIn('変更.csv', form.result)
         self.assertIn('data = df', form.result)
-        self.assertIn('write_csv(data=data', form.result)
+        self.assertIn('write_csv(\n    data=data,\n', form.result)
 
     def test_duckdb_file_sql_form_browses_for_db_and_sql_files(self):
         from unittest.mock import Mock
@@ -204,13 +204,13 @@ class FormWidgetTests(unittest.TestCase):
         self.assertEqual(form.field_widgets['output_variable'].value, 'result')
         self.assertTrue(form.generate_button.disabled)
         with patch('tkinter.Tk', return_value=Mock()), patch('tkinter.filedialog.askdirectory') as folder, \
-                patch('tkinter.filedialog.askopenfilename', side_effect=[
-                    'C:/選択先/商品.duckdb', 'C:/選択先/集計.sql',
-                ]) as file:
+                patch('tkinter.filedialog.askopenfilename', return_value='C:/選択先/商品.duckdb') as db, \
+                patch('tkinter.filedialog.askopenfilenames', return_value=('C:/選択先/集計.sql',)) as sql:
             form.browse_buttons['db_file'].click()
             self.assertTrue(form.generate_button.disabled)
             form.browse_buttons['sql_file'].click()
-            self.assertEqual([call.kwargs['filetypes'][0][1] for call in file.call_args_list], ['*.duckdb', '*.sql'])
+            self.assertEqual(db.call_args.kwargs['filetypes'][0][1], '*.duckdb')
+            self.assertEqual(sql.call_args.kwargs['filetypes'][0][1], '*.sql')
             folder.assert_not_called()
         form.generate_button.click()
         self.assertIn("db_file = 'C:/選択先/商品.duckdb'", form.result)
@@ -232,7 +232,7 @@ class FormWidgetTests(unittest.TestCase):
         form.field_widgets['project_id'].value = 'fixture-project'
         self.assertTrue(form.generate_button.disabled)
         with patch('tkinter.Tk', return_value=Mock()), \
-                patch('tkinter.filedialog.askopenfilename', return_value='C:/選択先/確認.sql') as file:
+                patch('tkinter.filedialog.askopenfilenames', return_value=('C:/選択先/確認.sql',)) as file:
             form.browse_buttons['sql_file'].click()
             self.assertEqual(file.call_args.kwargs['filetypes'][0][1], '*.sql')
         form.field_widgets['output_schema'].value = '[{"origin_name":"f0_","new_name":"answer"}]'
@@ -242,6 +242,33 @@ class FormWidgetTests(unittest.TestCase):
         form.action.value = 'load_data'
         self.assertEqual(form.field_widgets['schema'].value, '')
         self.assertEqual(form.field_widgets['mode'].value, '新規／空テーブル')
+
+    def test_sql_file_forms_select_multiple_files_in_one_dialog(self):
+        from unittest.mock import Mock
+
+        paths = ('C:/選択先/売上 集計.sql', 'D:/sql/在庫.sql')
+        for connector, connection, value in (('bigquery', 'project_id', 'fixture-project'),
+                                               ('duckdb', 'db_file', 'C:/選択先/商品.duckdb')):
+            with self.subTest(connector=connector):
+                form = self.make_form()
+                form.connector.value = connector
+                form.action.value = 'execute_sql_file'
+                fields = form.field_widgets
+                fields[connection].value = value
+                self.assertEqual(fields['max_threads'].value, 3)
+                with patch('tkinter.Tk', return_value=Mock()), \
+                        patch('tkinter.filedialog.askopenfilenames', side_effect=[paths, ()]) as dialog:
+                    form.browse_buttons['sql_file'].click()
+                    self.assertEqual(fields['sql_file'].value, '\n'.join(paths))
+                    form.browse_buttons['sql_file'].click()
+                    self.assertEqual(fields['sql_file'].value, '\n'.join(paths))
+                    self.assertEqual(Path(dialog.call_args.kwargs['initialdir']), Path(paths[0]).parent)
+                fields['max_threads'].value = 2
+                self.assertFalse(form.generate_button.disabled, form.message.value)
+                form.generate_button.click()
+                self.assertIn('execute_sql_files(', form.result)
+                self.assertIn('max_threads = 2', form.result)
+                self.assertTrue(all(path in form.result for path in paths))
 
     def test_excel_read_actions_browse_for_xlsx_and_generate_with_the_selected_path(self):
         from unittest.mock import Mock
@@ -650,16 +677,16 @@ class FormWidgetTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix='zizai-magic-') as directory:
             shell = InteractiveShell(ipython_dir=directory, config=Config({'HistoryManager': {'hist_file': ':memory:'}}))
             try:
-                self.assertIsNone(shell.find_line_magic('zizai_form'))
+                self.assertIsNone(shell.find_line_magic('ziz_form'))
                 load_ipython_extension(shell)
                 load_ipython_extension(shell)
                 with patch('zizai.forms.show_form') as show:
-                    shell.run_line_magic('zizai_form', '')
+                    shell.run_line_magic('ziz_form', '')
                     show.assert_called_once_with(None)
                     show.reset_mock()
                     shell.run_line_magic('form', '"C:/設定/form.yaml"')
                     show.assert_called_once_with('C:/設定/form.yaml')
-                for name in ('zizai_form', 'form'):
+                for name in ('ziz_form', 'form'):
                     with self.subTest(name=name):
                         original = shell.find_line_magic(name)
                         foreign = lambda line: None

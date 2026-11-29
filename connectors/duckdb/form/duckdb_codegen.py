@@ -2,7 +2,7 @@
 import ast
 from pathlib import Path
 
-from ...connector_codegen import _identifier, _text, absolute_file_path, module_name_for, render_call
+from ...connector_codegen import _identifier, _text, absolute_file_path, module_name_for, render_call, sql_file_call
 from ...sql_magic import render_sql_magic
 
 
@@ -33,8 +33,8 @@ def generate_duckdb(kind, values, module_path):
     else:
         parameters = {'db_file': absolute_file_path(values, 'db_file')}
         if function == 'execute_sql_file':
-            parameters['sql_file'] = absolute_file_path(values, 'sql_file')
-            parameters['encoding'] = _text(values, 'encoding', required=True)
+            function, file_parameters = sql_file_call(values)
+            parameters.update(file_parameters)
         else:
             parameters['table_name'] = _text(values, 'table_name', required=True)
             mode = values.get('mode')

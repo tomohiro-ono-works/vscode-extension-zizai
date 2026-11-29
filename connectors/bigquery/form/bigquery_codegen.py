@@ -1,7 +1,7 @@
 """Generate code from the BigQuery form."""
 import ast
 
-from ...connector_codegen import _identifier, _text, absolute_file_path, module_name_for, render_call
+from ...connector_codegen import _identifier, _text, module_name_for, render_call, sql_file_call
 from ...sql_magic import render_sql_magic
 
 
@@ -29,8 +29,8 @@ def generate_bigquery(kind, values, module_path):
     function = kind.split('.', 1)[1]
     parameters = {'project_id': _text(values, 'project_id', required=True).strip()}
     if function == 'execute_sql_file':
-        parameters['sql_file'] = absolute_file_path(values, 'sql_file')
-        parameters['encoding'] = _text(values, 'encoding', required=True)
+        function, file_parameters = sql_file_call(values)
+        parameters.update(file_parameters)
         schema = values.get('output_schema')
     else:
         for name in ('dataset_id', 'table_id'):

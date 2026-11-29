@@ -78,3 +78,43 @@ def test_bootstrap_sensitivity_save(data,tmp_path):
 def test_invalid(data):
     with pytest.raises(ValueError): ml.fit_linear_regression(data,features=['y'],target='y')
     with pytest.raises(ValueError): ml.evaluate_ranking(data.assign(accepted=0,score=1),target='accepted',group_column='group')
+
+
+def test_grouped_auc_reports_missing_folds_and_cannot_select_a_model():
+    data = pd.DataFrame({
+        'group': ['mixed'] * 4 + ['negative'] * 4 + ['positive'] * 4,
+        'x': [-2, 1, -1, 2, -4, -3, -2, -1, 1, 2, 3, 4],
+        'y': [0, 1, 0, 1] + [0] * 4 + [1] * 4,
+    })
+    options = dict(fit_function=ml.fit_decision_tree,
+                   fit_kwargs={'features': ['x'], 'target': 'y', 'task': 'classification'},
+                   task='classification', group_column='group', folds=3)
+    auc = ml.cross_validation(data, **options)['metrics_df'].set_index('metric').loc['auc']
+    assert auc['valid_folds'] == 1 and auc['total_folds'] == 3
+    with pytest.raises(ValueError, match='1/3'):
+        ml.optimize_parameters(data, **options, parameter_space={'max_depth': [1, 2]}, metric='auc')
+
+
+def test_random_search_samples_without_iterating_the_grid(data, monkeypatch):
+    class IndexOnlyGrid(ml.ParameterGrid):
+        def __iter__(self):
+            raise AssertionError('random search iterated the entire parameter grid')
+
+    monkeypatch.setattr(ml, 'ParameterGrid', IndexOnlyGrid)
+    result = ml.optimize_parameters(
+        data, fit_function=ml.fit_decision_tree,
+        fit_kwargs={'features': ['a', 'b'], 'target': 'y'},
+        parameter_space={'max_depth': [1, 2, 3]}, metric='mae', direction='minimize',
+        folds=3, search='random', n_trials=2, explore_features=True,
+    )
+    candidates = result['trials_df'][['params', 'features']].to_dict('records')
+    assert len(candidates) == 2 and candidates[0] != candidates[1]
+
+
+def test_statistics_preserves_group_columns_named_like_result_columns():
+    frame = pd.DataFrame({'count': ['A', 'A', 'B', 'B'], 'group_count': ['X'] * 4,
+                          'sales': [1, 3, 10, 18]})
+    summary = st.describe(frame, columns=['sales'], group_columns=['count', 'group_count'])
+    assert summary['group_group_count'].tolist() == ['A', 'B']
+    assert summary['group_count'].tolist() == ['X', 'X']
+    assert summary['count'].tolist() == [2, 2]

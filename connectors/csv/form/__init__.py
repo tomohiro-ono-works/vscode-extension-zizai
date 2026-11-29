@@ -4,7 +4,7 @@ from .csv_codegen import GENERATION_FIELDS, generate_csv as generate
 
 FILE_PATH_GENERATIONS = ('csv.read_csv',)
 
-MAGIC_NAME = 'zizai_csv'
+MAGIC_NAME = 'csv'
 
 OUTPUT_SUFFIX = '.csv'
 

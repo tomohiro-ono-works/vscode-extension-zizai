@@ -31,15 +31,19 @@ def _select_folder(current):
                                initialdir=current if current and Path(current).is_absolute() else None)
 
 
-def _select_file(current, extension, *, initial_directory=None):
-    from tkinter.filedialog import askopenfilename
+def _select_file(current, extension, *, initial_directory=None, multiple=False):
+    from tkinter.filedialog import askopenfilename, askopenfilenames
+    if multiple:
+        current = next((line.strip() for line in current.splitlines() if line.strip()), '')
     path = Path(current)
     absolute = path.is_absolute()
     patterns = [(extension.upper().lstrip('.') + 'ファイル', '*' + extension)] if extension else []
     patterns.append(('すべてのファイル', '*'))
-    return _show_native_picker(askopenfilename, title='ファイルを選択', filetypes=patterns,
+    picker = askopenfilenames if multiple else askopenfilename
+    title = 'ファイルを複数選択' if multiple else 'ファイルを選択'
+    return _show_native_picker(picker, title=title, filetypes=patterns,
                                initialdir=str(path.parent) if absolute else initial_directory,
-                               initialfile=path.name if absolute else None)
+                               initialfile=path.name if absolute and not multiple else None)
 
 
 def _copy_to_clipboard(text):
@@ -182,7 +186,7 @@ class NotebookForm:
                 widget.observe(lambda change, key=name: self._value_changed(key, change['new']), names='value')
                 self.field_widgets[name] = widget
                 self._dynamic.append(widget)
-                if field['type'] in ('file', 'folder'):
+                if field['type'] in ('file', 'file_list', 'folder'):
                     button = widgets.Button(description='参照…', tooltip=field['label'] + 'を選択',
                                             layout=widgets.Layout(width='85px', flex='0 0 85px'))
                     button.on_click(lambda _, key=name: self._pick_path(key))
@@ -217,7 +221,7 @@ class NotebookForm:
             widget = widgets.IntText(description=label, value=value)
             widget.add_class('zizai-integer')
             return widget
-        if kind == 'textarea':
+        if kind in ('textarea', 'file_list'):
             widget = widgets.Textarea(description=label, value=value, rows=5, continuous_update=True)
             widget.add_class('zizai-textarea')
             return widget
@@ -324,13 +328,15 @@ class NotebookForm:
     def _pick_path(self, name):
         field = self.model.fields[name]
         widget = self.field_widgets[name]
-        is_file = field['type'] == 'file'
+        multiple = field['type'] == 'file_list'
+        is_file = field['type'] in ('file', 'file_list')
         initial_directory = self._controls.initial_directory(name)
         try:
-            selected = (_select_file(widget.value, field.get('extension'), initial_directory=initial_directory)
+            selected = (_select_file(widget.value, field.get('extension'), initial_directory=initial_directory,
+                                     multiple=multiple)
                         if is_file else self._folder_picker(widget.value))
             if selected:  # Cancellation preserves the existing value and result.
-                widget.value = selected
+                widget.value = '\n'.join(selected) if multiple else selected
         except Exception as error:
             kind = 'ファイル' if is_file else 'フォルダー'
             self.message.value = kind + '選択を開けません。ローカルPythonのTk環境を確認してください。(' + escape(type(error).__name__) + ')'
@@ -395,33 +401,59 @@ def load_ipython_extension(ipython):
     def open_form(line):
         args = shlex.split(line)
         if len(args) > 1:
-            raise ValueError('%zizai_form または %zizai_form "設定ファイルのパス" を指定してください。')
+            raise ValueError('%ziz_form または %ziz_form "設定ファイルのパス" を指定してください。')
         show_form(args[0] if args else None)
+
+    def continued_header(callback):
+        @no_var_expand
+        def invoke(line, cell=None):
+            if cell is None:
+                return callback(line)
+            parts = []
+            line = line.rstrip()
+            while line.endswith('\\'):
+                parts.append(line[:-1].rstrip())
+                if not cell:
+                    raise ValueError('行末のバックスラッシュの後に引数を続けてください。')
+                line, _, cell = cell.partition('\n')
+                line = line.strip()
+            parts.append(line)
+            return callback(' '.join(parts), cell)
+        return invoke
 
     def connector_magic(identifier, sql):
         def invoke(line, cell=None):
             if sql and cell is not None:
                 from .sql_magic import run_sql_cell
                 return run_sql_cell(identifier, line, cell, ipython.user_ns)
+            if sql and line.strip():
+                from .sql_magic import run_sql_files
+                return run_sql_files(identifier, line, ipython.user_ns)
             if line.strip() or (cell and any(
                     entry.strip() and not entry.lstrip().startswith('#') for entry in cell.splitlines())):
                 raise ValueError('フォーム表示には引数やコードを指定しないでください。')
             show_form(connector=identifier)
-        return no_var_expand(invoke) if sql else invoke
+        return continued_header(invoke) if sql else invoke
 
-    shortcuts = {'zizai_form': ('line', open_form), 'form': ('line', open_form)}
+    shortcuts = {'ziz_form': ('line', open_form), 'form': ('line', open_form)}
     for identifier in form_ids():
         support = form_support(identifier)
         name = getattr(support, 'MAGIC_NAME', None)
         if name:
             if name in shortcuts:
                 raise ValueError(f'%{name}のコネクタ定義が重複しています。')
-            shortcuts[name] = ('line_cell', connector_magic(identifier, hasattr(support, 'SQL_CONNECTION')))
+            cell_magic = getattr(support, 'run_cell_magic', None)
+            if cell_magic is None:
+                shortcuts[name] = ('line_cell', connector_magic(identifier, hasattr(support, 'SQL_CONNECTION')))
+            else:
+                shortcuts[name] = ('cell', continued_header(cell_magic))
 
     pending = []
     for name, (kind, callback) in shortcuts.items():
-        existing = [('%', ipython.find_line_magic(name))]
-        if kind == 'line_cell':
+        existing = []
+        if kind in ('line', 'line_cell'):
+            existing.append(('%', ipython.find_line_magic(name)))
+        if kind in ('cell', 'line_cell'):
             existing.append(('%%', ipython.find_cell_magic(name)))
         for prefix, previous in existing:
             owner = getattr(previous, '__self__', previous)

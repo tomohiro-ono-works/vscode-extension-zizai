@@ -5,9 +5,55 @@ connectors:
     label: 機械学習
     module_file: machine_learning_connector.py
     actions:
-      fit_linear_regression:
-        label: 重回帰分析
-        generation: machine_learning.fit_linear_regression
+      compare_classification:
+        label: モデル複数評価（分類）
+        generation: machine_learning.compare_classification
+        fields:
+          input_variable: {"label":"入力DataFrame","type":"text","required":true}
+          features: {"label":"数値説明変数","type":"textarea","required":true}
+          target: {"label":"正解ラベル列（0/1）","type":"text","required":true}
+          categories: {"label":"カテゴリ説明変数（任意）","type":"textarea"}
+          interactions: {"label":"数値変数とカテゴリ変数の交互作用を含める","type":"checkbox","default":false}
+          scale: {"label":"数値説明変数を標準化する","type":"checkbox","default":false}
+          algorithms: {"label":"候補モデル","type":"textarea","required":true}
+          model_settings: {"label":"モデルごとの固定値・探索候補（JSON）","type":"textarea","default":"{}"}
+          search: {"label":"探索方式","type":"choice","required":true,"default":"grid","choices":["grid","random"]}
+          n_trials: {"label":"ランダム探索の最大試行数（モデルごと）","type":"integer","required":true,"default":30,"minimum":1}
+          explore_features: {"label":"数値説明変数の組み合わせも探索する","type":"checkbox","default":false}
+          group_column: {"label":"同じ検証分割に入れるグループ列（任意）","type":"text"}
+          folds: {"label":"交差検証の分割数","type":"integer","required":true,"default":5,"minimum":2}
+          random_state: {"label":"乱数シード","type":"integer","required":true,"default":42,"minimum":0}
+          custom_metrics: {"label":"カスタム評価式（JSON）","type":"textarea","default":"{}"}
+          metric_functions: {"label":"カスタム評価関数（指標名とPython関数変数の対応をJSONで指定）","type":"textarea","default":"{}"}
+          metric: {"label":"候補の順位付けに使う指標","type":"text","required":true,"default":"f1"}
+          direction: {"label":"評価指標の方向","type":"choice","required":true,"default":"maximize","choices":["maximize","minimize"]}
+          output_variable: {"label":"比較表の出力変数","type":"text","required":true,"default":"comparison_df"}
+      train_classification:
+        label: モデル定義＆学習（分類）
+        generation: machine_learning.train_classification
+        fields:
+          input_variable: {"label":"入力DataFrame","type":"text","required":true}
+          features: {"label":"数値説明変数","type":"textarea","required":true}
+          target: {"label":"正解ラベル列（0/1）","type":"text","required":true}
+          categories: {"label":"カテゴリ説明変数（任意）","type":"textarea"}
+          interactions: {"label":"数値変数とカテゴリ変数の交互作用を含める","type":"checkbox","default":false}
+          scale: {"label":"数値説明変数を標準化する","type":"checkbox","default":false}
+          algorithm: {"label":"使うモデル","type":"choice","required":true,"default":"fit_logistic_regression","choices":["fit_logistic_regression","fit_decision_tree","fit_random_forest"]}
+          params: {"label":"固定パラメータ（JSON）","type":"textarea","default":"{}"}
+          file_path: {"label":"モデルの保存先（任意）","type":"file","extension":".joblib"}
+          evaluate: {"label":"学習に加えて交差検証で評価する","type":"checkbox","default":false}
+          group_column: {"label":"同じ検証分割に入れるグループ列（任意）","type":"text"}
+          folds: {"label":"交差検証の分割数","type":"integer","required":true,"default":5,"minimum":2}
+          random_state: {"label":"乱数シード","type":"integer","required":true,"default":42,"minimum":0}
+          custom_metrics: {"label":"カスタム評価式（JSON）","type":"textarea","default":"{}"}
+          metric_functions: {"label":"カスタム評価関数（指標名とPython関数変数の対応をJSONで指定）","type":"textarea","default":"{}"}
+          output_model: {"label":"学習済みモデルの出力変数","type":"text","required":true,"default":"model"}
+          output_metrics_df: {"label":"平均・標準偏差の出力変数","type":"text","default":"metrics_df"}
+          output_validation_df: {"label":"分割別評価の出力変数","type":"text","default":"validation_df"}
+          output_predictions_df: {"label":"検証結果の出力変数","type":"text","default":"predictions_df"}
+      compare_regression:
+        label: モデル複数評価（予測）
+        generation: machine_learning.compare_regression
         fields:
           input_variable: {"label":"入力DataFrame","type":"text","required":true}
           features: {"label":"数値説明変数","type":"textarea","required":true}
@@ -15,11 +61,22 @@ connectors:
           categories: {"label":"カテゴリ説明変数（任意）","type":"textarea"}
           interactions: {"label":"数値変数とカテゴリ変数の交互作用を含める","type":"checkbox","default":false}
           scale: {"label":"数値説明変数を標準化する","type":"checkbox","default":false}
-          params: {"label":"モデルパラメータ（JSONオブジェクト）","type":"textarea","default":"{}"}
-          output_variable: {"label":"出力モデル変数","type":"text","required":true,"default":"model"}
-      fit_logistic_regression:
-        label: ロジスティック回帰
-        generation: machine_learning.fit_logistic_regression
+          algorithms: {"label":"候補モデル","type":"textarea","required":true}
+          model_settings: {"label":"モデルごとの固定値・探索候補（JSON）","type":"textarea","default":"{}"}
+          search: {"label":"探索方式","type":"choice","required":true,"default":"grid","choices":["grid","random"]}
+          n_trials: {"label":"ランダム探索の最大試行数（モデルごと）","type":"integer","required":true,"default":30,"minimum":1}
+          explore_features: {"label":"数値説明変数の組み合わせも探索する","type":"checkbox","default":false}
+          group_column: {"label":"同じ検証分割に入れるグループ列（任意）","type":"text"}
+          folds: {"label":"交差検証の分割数","type":"integer","required":true,"default":5,"minimum":2}
+          random_state: {"label":"乱数シード","type":"integer","required":true,"default":42,"minimum":0}
+          custom_metrics: {"label":"カスタム評価式（JSON）","type":"textarea","default":"{}"}
+          metric_functions: {"label":"カスタム評価関数（指標名とPython関数変数の対応をJSONで指定）","type":"textarea","default":"{}"}
+          metric: {"label":"候補の順位付けに使う指標","type":"text","required":true,"default":"mae"}
+          direction: {"label":"評価指標の方向","type":"choice","required":true,"default":"minimize","choices":["maximize","minimize"]}
+          output_variable: {"label":"比較表の出力変数","type":"text","required":true,"default":"comparison_df"}
+      train_regression:
+        label: モデル定義＆学習（予測）
+        generation: machine_learning.train_regression
         fields:
           input_variable: {"label":"入力DataFrame","type":"text","required":true}
           features: {"label":"数値説明変数","type":"textarea","required":true}
@@ -27,235 +84,29 @@ connectors:
           categories: {"label":"カテゴリ説明変数（任意）","type":"textarea"}
           interactions: {"label":"数値変数とカテゴリ変数の交互作用を含める","type":"checkbox","default":false}
           scale: {"label":"数値説明変数を標準化する","type":"checkbox","default":false}
-          params: {"label":"モデルパラメータ（JSONオブジェクト）","type":"textarea","default":"{}"}
-          output_variable: {"label":"出力モデル変数","type":"text","required":true,"default":"model"}
-      fit_decision_tree:
-        label: 決定木
-        generation: machine_learning.fit_decision_tree
-        fields:
-          input_variable: {"label":"入力DataFrame","type":"text","required":true}
-          features: {"label":"数値説明変数","type":"textarea","required":true}
-          target: {"label":"目的変数","type":"text","required":true}
-          categories: {"label":"カテゴリ説明変数（任意）","type":"textarea"}
-          interactions: {"label":"数値変数とカテゴリ変数の交互作用を含める","type":"checkbox","default":false}
-          scale: {"label":"数値説明変数を標準化する","type":"checkbox","default":false}
-          params: {"label":"モデルパラメータ（JSONオブジェクト）","type":"textarea","default":"{}"}
-          task: {"label":"学習タスク","type":"choice","required":true,"default":"regression","choices":["regression","classification"]}
-          output_variable: {"label":"出力モデル変数","type":"text","required":true,"default":"model"}
-      fit_random_forest:
-        label: ランダムフォレスト
-        generation: machine_learning.fit_random_forest
-        fields:
-          input_variable: {"label":"入力DataFrame","type":"text","required":true}
-          features: {"label":"数値説明変数","type":"textarea","required":true}
-          target: {"label":"目的変数","type":"text","required":true}
-          categories: {"label":"カテゴリ説明変数（任意）","type":"textarea"}
-          interactions: {"label":"数値変数とカテゴリ変数の交互作用を含める","type":"checkbox","default":false}
-          scale: {"label":"数値説明変数を標準化する","type":"checkbox","default":false}
-          params: {"label":"モデルパラメータ（JSONオブジェクト）","type":"textarea","default":"{}"}
-          task: {"label":"学習タスク","type":"choice","required":true,"default":"regression","choices":["regression","classification"]}
-          output_variable: {"label":"出力モデル変数","type":"text","required":true,"default":"model"}
-      fit_pairwise_ranking:
-        label: Pairwiseランキング学習
-        generation: machine_learning.fit_pairwise_ranking
-        fields:
-          input_variable: {"label":"入力DataFrame","type":"text","required":true}
-          features: {"label":"数値説明変数","type":"textarea","required":true}
-          target: {"label":"目的変数","type":"text","required":true}
-          categories: {"label":"カテゴリ説明変数（任意）","type":"textarea"}
-          interactions: {"label":"数値変数とカテゴリ変数の交互作用を含める","type":"checkbox","default":false}
-          scale: {"label":"数値説明変数を標準化する","type":"checkbox","default":false}
-          params: {"label":"モデルパラメータ（JSONオブジェクト）","type":"textarea","default":"{}"}
-          group_column: {"label":"グループ列","type":"text","required":true}
-          output_variable: {"label":"出力モデル変数","type":"text","required":true,"default":"model"}
-      fit_lambdamart:
-        label: LambdaMART
-        generation: machine_learning.fit_lambdamart
-        fields:
-          input_variable: {"label":"入力DataFrame","type":"text","required":true}
-          features: {"label":"数値説明変数","type":"textarea","required":true}
-          target: {"label":"目的変数","type":"text","required":true}
-          categories: {"label":"カテゴリ説明変数（任意）","type":"textarea"}
-          interactions: {"label":"数値変数とカテゴリ変数の交互作用を含める","type":"checkbox","default":false}
-          scale: {"label":"数値説明変数を標準化する","type":"checkbox","default":false}
-          params: {"label":"モデルパラメータ（JSONオブジェクト）","type":"textarea","default":"{}"}
-          group_column: {"label":"グループ列","type":"text","required":true}
-          output_variable: {"label":"出力モデル変数","type":"text","required":true,"default":"model"}
+          algorithm: {"label":"使うモデル","type":"choice","required":true,"default":"fit_linear_regression","choices":["fit_linear_regression","fit_decision_tree","fit_random_forest"]}
+          params: {"label":"固定パラメータ（JSON）","type":"textarea","default":"{}"}
+          file_path: {"label":"モデルの保存先（任意）","type":"file","extension":".joblib"}
+          evaluate: {"label":"学習に加えて交差検証で評価する","type":"checkbox","default":false}
+          group_column: {"label":"同じ検証分割に入れるグループ列（任意）","type":"text"}
+          folds: {"label":"交差検証の分割数","type":"integer","required":true,"default":5,"minimum":2}
+          random_state: {"label":"乱数シード","type":"integer","required":true,"default":42,"minimum":0}
+          custom_metrics: {"label":"カスタム評価式（JSON）","type":"textarea","default":"{}"}
+          metric_functions: {"label":"カスタム評価関数（指標名とPython関数変数の対応をJSONで指定）","type":"textarea","default":"{}"}
+          output_model: {"label":"学習済みモデルの出力変数","type":"text","required":true,"default":"model"}
+          output_metrics_df: {"label":"平均・標準偏差の出力変数","type":"text","default":"metrics_df"}
+          output_validation_df: {"label":"分割別評価の出力変数","type":"text","default":"validation_df"}
+          output_predictions_df: {"label":"検証結果の出力変数","type":"text","default":"predictions_df"}
       predict:
-        label: 予測・スコアリング
+        label: モデル適用
         generation: machine_learning.predict
         fields:
-          input_variable: {"label":"入力DataFrame","type":"text","required":true}
-          model: {"label":"入力モデル変数","type":"text","required":true}
-          group_column: {"label":"グループ列（任意）","type":"text"}
+          input_variable: {"label":"適用先DataFrame","type":"text","required":true}
+          model: {"label":"学習済みモデルの変数","type":"text"}
+          file_path: {"label":"保存済みモデルのファイル","type":"file","extension":".joblib"}
+          trusted: {"label":"信頼できるモデルファイルであることを確認","type":"checkbox","default":false}
           score_column: {"label":"出力スコア列名","type":"text","required":true,"default":"score"}
-          rank_column: {"label":"出力順位列名","type":"text","required":true,"default":"rank"}
-          threshold: {"label":"分類閾値","type":"text","required":true,"default":"0.5"}
-          output_variable: {"label":"出力DataFrame","type":"text","required":true,"default":"predictions_df"}
-      inspect_model:
-        label: 係数・特徴量重要度
-        generation: machine_learning.inspect_model
-        fields:
-          model: {"label":"入力モデル変数","type":"text","required":true}
-          output_variable: {"label":"出力DataFrame","type":"text","required":true,"default":"importance_df"}
-      select_features:
-        label: 説明変数の組み合わせ探索
-        generation: machine_learning.select_features
-        fields:
-          input_variable: {"label":"入力DataFrame","type":"text","required":true}
-          fit_function: {"label":"学習アルゴリズム","type":"choice","required":true,"default":"fit_linear_regression","choices":["fit_linear_regression","fit_logistic_regression","fit_decision_tree","fit_random_forest","fit_pairwise_ranking","fit_lambdamart"]}
-          features: {"label":"数値説明変数","type":"textarea","required":true}
-          target: {"label":"目的変数","type":"text","required":true}
-          categories: {"label":"カテゴリ説明変数（任意）","type":"textarea"}
-          interactions: {"label":"数値変数とカテゴリ変数の交互作用を含める","type":"checkbox","default":false}
-          scale: {"label":"数値説明変数を標準化する","type":"checkbox","default":false}
-          params: {"label":"モデルパラメータ（JSONオブジェクト）","type":"textarea","default":"{}"}
-          fit_task: {"label":"学習タスク","type":"choice","required":true,"default":"regression","choices":["regression","classification"]}
-          group_column: {"label":"グループ列（任意）","type":"text"}
-          task: {"label":"評価タスク","type":"choice","required":true,"default":"regression","choices":["regression","classification","ranking"]}
-          folds: {"label":"交差検証分割数","type":"integer","required":true,"default":5,"minimum":2}
-          k: {"label":"ランキング上位件数","type":"integer","required":true,"default":5,"minimum":1}
-          custom_metrics: {"label":"カスタム評価式（JSON: 指標名→四則演算式）","type":"textarea","default":"{}"}
-          metric_functions: {"label":"カスタム評価関数（JSON: 指標名→Python関数変数）","type":"textarea","default":"{}"}
-          random_state: {"label":"乱数シード","type":"integer","required":true,"default":42,"minimum":0}
-          metric: {"label":"最適化指標名","type":"text","required":true,"default":"mae"}
-          direction: {"label":"最適化方向","type":"choice","required":true,"default":"minimize","choices":["minimize","maximize"]}
-          output_model: {"label":"最適モデルの出力変数","type":"text","required":true,"default":"model"}
-          output_best_params_df: {"label":"最適パラメータの出力変数","type":"text","required":true,"default":"best_params_df"}
-          output_trials_df: {"label":"全試行結果の出力変数","type":"text","required":true,"default":"trials_df"}
-          output_validation_df: {"label":"分割別評価の出力変数","type":"text","required":true,"default":"validation_df"}
-          output_metrics_df: {"label":"平均・標準偏差の出力変数","type":"text","required":true,"default":"metrics_df"}
-          output_predictions_df: {"label":"検証予測の出力変数","type":"text","required":true,"default":"predictions_df"}
-      optimize_parameters:
-        label: パラメータ最適化
-        generation: machine_learning.optimize_parameters
-        fields:
-          input_variable: {"label":"入力DataFrame","type":"text","required":true}
-          fit_function: {"label":"学習アルゴリズム","type":"choice","required":true,"default":"fit_linear_regression","choices":["fit_linear_regression","fit_logistic_regression","fit_decision_tree","fit_random_forest","fit_pairwise_ranking","fit_lambdamart"]}
-          features: {"label":"数値説明変数","type":"textarea","required":true}
-          target: {"label":"目的変数","type":"text","required":true}
-          categories: {"label":"カテゴリ説明変数（任意）","type":"textarea"}
-          interactions: {"label":"数値変数とカテゴリ変数の交互作用を含める","type":"checkbox","default":false}
-          scale: {"label":"数値説明変数を標準化する","type":"checkbox","default":false}
-          params: {"label":"モデルパラメータ（JSONオブジェクト）","type":"textarea","default":"{}"}
-          fit_task: {"label":"学習タスク","type":"choice","required":true,"default":"regression","choices":["regression","classification"]}
-          group_column: {"label":"グループ列（任意）","type":"text"}
-          task: {"label":"評価タスク","type":"choice","required":true,"default":"regression","choices":["regression","classification","ranking"]}
-          folds: {"label":"交差検証分割数","type":"integer","required":true,"default":5,"minimum":2}
-          k: {"label":"ランキング上位件数","type":"integer","required":true,"default":5,"minimum":1}
-          custom_metrics: {"label":"カスタム評価式（JSON: 指標名→四則演算式）","type":"textarea","default":"{}"}
-          metric_functions: {"label":"カスタム評価関数（JSON: 指標名→Python関数変数）","type":"textarea","default":"{}"}
-          random_state: {"label":"乱数シード","type":"integer","required":true,"default":42,"minimum":0}
-          metric: {"label":"最適化指標名","type":"text","required":true,"default":"mae"}
-          direction: {"label":"最適化方向","type":"choice","required":true,"default":"minimize","choices":["minimize","maximize"]}
-          parameter_space: {"label":"探索候補・上下限（JSON）","type":"textarea","required":true,"default":"{}"}
-          sum_constraints: {"label":"合計制約（JSON配列）","type":"textarea","default":"[]"}
-          explore_features: {"label":"説明変数の組み合わせも探索","type":"checkbox","default":false}
-          search: {"label":"探索方式","type":"choice","required":true,"default":"grid","choices":["grid","random"]}
-          n_trials: {"label":"ランダム探索回数","type":"integer","required":true,"default":30,"minimum":1}
-          output_model: {"label":"最適モデルの出力変数","type":"text","required":true,"default":"model"}
-          output_best_params_df: {"label":"最適パラメータの出力変数","type":"text","required":true,"default":"best_params_df"}
-          output_trials_df: {"label":"全試行結果の出力変数","type":"text","required":true,"default":"trials_df"}
-          output_validation_df: {"label":"分割別評価の出力変数","type":"text","required":true,"default":"validation_df"}
-          output_metrics_df: {"label":"平均・標準偏差の出力変数","type":"text","required":true,"default":"metrics_df"}
-          output_predictions_df: {"label":"検証予測の出力変数","type":"text","required":true,"default":"predictions_df"}
-      evaluate_regression:
-        label: 回帰評価
-        generation: machine_learning.evaluate_regression
-        fields:
-          input_variable: {"label":"入力DataFrame","type":"text","required":true}
-          target: {"label":"目的変数","type":"text","required":true}
-          score_column: {"label":"予測スコア列","type":"text","required":true}
-          custom_metrics: {"label":"カスタム評価式（JSON: 指標名→四則演算式）","type":"textarea","default":"{}"}
-          metric_functions: {"label":"カスタム評価関数（JSON: 指標名→Python関数変数）","type":"textarea","default":"{}"}
-          n_features: {"label":"説明変数数（調整済R²用・任意）","type":"text","default":""}
-          output_variable: {"label":"出力DataFrame","type":"text","required":true,"default":"metrics_df"}
-      evaluate_classification:
-        label: 分類評価
-        generation: machine_learning.evaluate_classification
-        fields:
-          input_variable: {"label":"入力DataFrame","type":"text","required":true}
-          target: {"label":"目的変数","type":"text","required":true}
-          score_column: {"label":"予測スコア列","type":"text","required":true}
-          custom_metrics: {"label":"カスタム評価式（JSON: 指標名→四則演算式）","type":"textarea","default":"{}"}
-          metric_functions: {"label":"カスタム評価関数（JSON: 指標名→Python関数変数）","type":"textarea","default":"{}"}
-          threshold: {"label":"分類閾値","type":"text","required":true,"default":"0.5"}
-          output_variable: {"label":"出力DataFrame","type":"text","required":true,"default":"metrics_df"}
-      evaluate_ranking:
-        label: ランキング評価
-        generation: machine_learning.evaluate_ranking
-        fields:
-          input_variable: {"label":"入力DataFrame","type":"text","required":true}
-          target: {"label":"目的変数","type":"text","required":true}
-          score_column: {"label":"予測スコア列","type":"text","required":true}
-          custom_metrics: {"label":"カスタム評価式（JSON: 指標名→四則演算式）","type":"textarea","default":"{}"}
-          metric_functions: {"label":"カスタム評価関数（JSON: 指標名→Python関数変数）","type":"textarea","default":"{}"}
-          group_column: {"label":"グループ列","type":"text","required":true}
-          k: {"label":"上位件数","type":"integer","required":true,"default":5,"minimum":1}
-          output_metrics_df: {"label":"評価指標の出力変数","type":"text","required":true,"default":"metrics_df"}
-          output_predictions_df: {"label":"候補別スコア・順位・順位差の出力変数","type":"text","required":true,"default":"predictions_df"}
-          output_groups_df: {"label":"グループ別評価の出力変数","type":"text","required":true,"default":"groups_df"}
-      compare_models:
-        label: モデル評価結果比較
-        generation: machine_learning.compare_models
-        fields:
-          results: {"label":"モデル名→評価DataFrame変数（JSON）","type":"textarea","required":true}
-          output_variable: {"label":"出力DataFrame","type":"text","required":true,"default":"comparison_df"}
-      cross_validation:
-        label: 交差検証
-        generation: machine_learning.cross_validation
-        fields:
-          input_variable: {"label":"入力DataFrame","type":"text","required":true}
-          fit_function: {"label":"学習アルゴリズム","type":"choice","required":true,"default":"fit_linear_regression","choices":["fit_linear_regression","fit_logistic_regression","fit_decision_tree","fit_random_forest","fit_pairwise_ranking","fit_lambdamart"]}
-          features: {"label":"数値説明変数","type":"textarea","required":true}
-          target: {"label":"目的変数","type":"text","required":true}
-          categories: {"label":"カテゴリ説明変数（任意）","type":"textarea"}
-          interactions: {"label":"数値変数とカテゴリ変数の交互作用を含める","type":"checkbox","default":false}
-          scale: {"label":"数値説明変数を標準化する","type":"checkbox","default":false}
-          params: {"label":"モデルパラメータ（JSONオブジェクト）","type":"textarea","default":"{}"}
-          fit_task: {"label":"学習タスク","type":"choice","required":true,"default":"regression","choices":["regression","classification"]}
-          group_column: {"label":"グループ列（任意）","type":"text"}
-          task: {"label":"評価タスク","type":"choice","required":true,"default":"regression","choices":["regression","classification","ranking"]}
-          folds: {"label":"交差検証分割数","type":"integer","required":true,"default":5,"minimum":2}
-          k: {"label":"ランキング上位件数","type":"integer","required":true,"default":5,"minimum":1}
-          custom_metrics: {"label":"カスタム評価式（JSON: 指標名→四則演算式）","type":"textarea","default":"{}"}
-          metric_functions: {"label":"カスタム評価関数（JSON: 指標名→Python関数変数）","type":"textarea","default":"{}"}
-          random_state: {"label":"乱数シード","type":"integer","required":true,"default":42,"minimum":0}
-          output_validation_df: {"label":"分割別評価の出力変数","type":"text","required":true,"default":"validation_df"}
-          output_metrics_df: {"label":"平均・標準偏差の出力変数","type":"text","required":true,"default":"metrics_df"}
-          output_predictions_df: {"label":"検証予測の出力変数","type":"text","required":true,"default":"predictions_df"}
-      bootstrap:
-        label: ブートストラップ
-        generation: machine_learning.bootstrap
-        fields:
-          input_variable: {"label":"入力DataFrame","type":"text","required":true}
-          metric_function: {"label":"評価関数変数","type":"text","required":true}
-          group_column: {"label":"グループ列（任意）","type":"text"}
-          n_trials: {"label":"試行回数","type":"integer","required":true,"default":1000,"minimum":2}
-          confidence: {"label":"信頼水準","type":"text","required":true,"default":"0.95"}
-          random_state: {"label":"乱数シード","type":"integer","required":true,"default":42,"minimum":0}
-          output_variable: {"label":"出力DataFrame","type":"text","required":true,"default":"confidence_df"}
-      sensitivity_analysis:
-        label: 感度分析
-        generation: machine_learning.sensitivity_analysis
-        fields:
-          input_variable: {"label":"入力DataFrame","type":"text","required":true}
-          model: {"label":"入力モデル変数","type":"text","required":true}
-          feature: {"label":"変動させる数値説明変数","type":"text","required":true}
-          values: {"label":"変動値（JSON配列）","type":"textarea","required":true}
-          metric_function: {"label":"評価関数変数","type":"text","required":true}
-          output_variable: {"label":"出力DataFrame","type":"text","required":true,"default":"sensitivity_df"}
-      save_model:
-        label: モデル保存
-        generation: machine_learning.save_model
-        fields:
-          model: {"label":"入力モデル変数","type":"text","required":true}
-          file_path: {"label":"保存ファイルの絶対パス","type":"file","required":true,"extension":".joblib"}
-          output_variable: {"label":"保存先の出力変数","type":"text","required":true,"default":"saved_path"}
-      load_model:
-        label: モデル読込
-        generation: machine_learning.load_model
-        fields:
-          file_path: {"label":"モデルファイル","type":"file","required":true,"extension":".joblib"}
-          trusted: {"label":"信頼できるファイルであることを確認","type":"checkbox","default":false}
-          output_variable: {"label":"出力モデル変数","type":"text","required":true,"default":"model"}
+          threshold: {"label":"二値分類の閾値","type":"text","required":true,"default":"0.5"}
+          group_column: {"label":"順位を付けるグループ列（任意）","type":"text"}
+          rank_column: {"label":"順位の出力列名","type":"text","required":true,"default":"rank"}
+          output_variable: {"label":"適用結果の出力変数","type":"text","required":true,"default":"predictions_df"}

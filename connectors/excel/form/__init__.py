@@ -4,7 +4,7 @@ from .excel_codegen import GENERATION_FIELDS, generate_excel as generate
 
 FILE_PATH_GENERATIONS = ('excel.read_excel', 'excel.read_excel_range')
 
-MAGIC_NAME = 'zizai_excel'
+MAGIC_NAME = 'excel'
 
 OUTPUT_SUFFIX = '.xlsx'
 

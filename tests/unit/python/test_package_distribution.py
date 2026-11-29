@@ -86,11 +86,12 @@ with patch.dict(os.environ, settings), patch('zizai.core.connector_config._site_
             name = next(n for n in archive.namelist() if n.endswith('.dist-info/METADATA'))
             metadata = Parser().parsestr(archive.read(name).decode('utf-8'))
         requirements = metadata.get_all('Requires-Dist')
-        self.assertEqual(len(requirements), 41)
+        self.assertEqual(len(requirements), 44)
         forms = [item for item in requirements if 'extra == "forms"' in item]
         csv = [item for item in requirements if 'extra == "csv"' in item]
         python_extra = [item for item in requirements if 'extra == "python"' in item]
         shell = [item for item in requirements if 'extra == "shell"' in item]
+        slides = [item for item in requirements if 'extra == "slides"' in item]
         windows = [item for item in requirements if 'extra == "windows"' in item]
         dataintegration = [item for item in requirements if 'extra == "dataintegration"' in item]
         bigquery = [item for item in requirements if 'extra == "bigquery"' in item]
@@ -104,6 +105,9 @@ with patch.dict(os.environ, settings), patch('zizai.core.connector_config._site_
         self.assertEqual(len(machine_learning), 6)
         self.assertEqual(len(forms), 2)
         self.assertEqual(len(csv), 2)
+        self.assertEqual({item.split(';')[0].strip() for item in slides}, {
+            'pandas==3.1.1', 'numpy==2.5.4', 'python-pptx==1.0.2',
+        })
         self.assertTrue(any(item.startswith('pandas==3.1.1') for item in csv))
         self.assertTrue(any(item.startswith('numpy==2.5.4') for item in csv))
         self.assertEqual({item.split(';')[0].strip() for item in python_extra}, {

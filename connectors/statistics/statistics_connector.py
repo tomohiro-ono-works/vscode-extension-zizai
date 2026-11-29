@@ -32,12 +32,25 @@ def _groups(frame, group_columns):
             yield dict(zip(keys, (key,) if len(keys) == 1 else key)), part
 
 
+def _result_row(group, **metrics):
+    used = group.keys() | metrics.keys()
+    row = {}
+    for name, value in group.items():
+        if name in metrics:
+            name = f'group_{name}'
+            while name in used:
+                name = f'group_{name}'
+            used.add(name)
+        row[name] = value
+    return {**row, **metrics}
+
+
 def describe(data, *, columns, group_columns=()):
     rows = []
     for key, part in _groups(_frame(data, columns, group_columns), group_columns):
         for c in columns:
             s = part[c]
-            rows.append(dict(key, column=c, count=int(s.count()), missing=int(s.isna().sum()),
+            rows.append(_result_row(key, column=c, count=int(s.count()), missing=int(s.isna().sum()),
                              missing_rate=s.isna().mean(), mean=s.mean(), std=s.std(),
                              min=s.min(), q25=s.quantile(.25), median=s.median(),
                              q75=s.quantile(.75), max=s.max()))
@@ -55,7 +68,7 @@ def distribution(data, *, columns, bins=10, group_columns=()):
                 continue
             counts, edges = np.histogram(s, bins=bins)
             for i, n in enumerate(counts):
-                rows.append(dict(key, column=c, lower=edges[i], upper=edges[i+1], count=int(n),
+                rows.append(_result_row(key, column=c, lower=edges[i], upper=edges[i+1], count=int(n),
                                  proportion=n/len(s), skew=s.skew(), kurtosis=s.kurt()))
     return pd.DataFrame(rows)
 
@@ -70,7 +83,7 @@ def correlation(data, *, columns, method='pearson', group_columns=()):
             pair = part[[a,b]].dropna()
             r, p = (methods[method](pair[a], pair[b]) if len(pair) >= 2 and
                     pair[a].nunique() > 1 and pair[b].nunique() > 1 else (np.nan,np.nan))
-            rows.append(dict(key, column_a=a, column_b=b, method=method, n=len(pair), correlation=r, p_value=p))
+            rows.append(_result_row(key, column_a=a, column_b=b, method=method, n=len(pair), correlation=r, p_value=p))
     return pd.DataFrame(rows)
 
 
@@ -85,7 +98,7 @@ def multicollinearity(data, *, columns, group_columns=()):
         for i,c in enumerate(columns,1):
             vif = (np.nan if np.ptp(x[:,i-1]) == 0 else
                    float(variance_inflation_factor(design,i)))
-            rows.append(dict(key, column=c, n=len(x), vif=vif))
+            rows.append(_result_row(key, column=c, n=len(x), vif=vif))
     return pd.DataFrame(rows)
 
 

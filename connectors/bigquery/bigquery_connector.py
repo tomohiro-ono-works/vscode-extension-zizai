@@ -1,9 +1,11 @@
 """BigQuery operations for the Jupyter kernel using Google's client library."""
 from contextlib import closing
+from functools import partial
 from pathlib import Path
 
 import pandas as pd
 from google.cloud import bigquery
+from zizai.core.sql_files import DEFAULT_MAX_THREADS, run_sql_file_batch
 from zizai.core.tabular import TabularOperations
 
 
@@ -50,6 +52,13 @@ def execute_sql_file(project_id, sql_file, *, encoding='utf8', schema=None, maxi
     """Read the selected SQL file locally, then run it as GoogleSQL."""
     return execute_sql(project_id, Path(sql_file).read_text(encoding=encoding),
                        schema=schema, maximum_bytes_billed=maximum_bytes_billed)
+
+
+def execute_sql_files(project_id, sql_files, *, encoding='utf8', max_threads=DEFAULT_MAX_THREADS,
+                      schema=None, maximum_bytes_billed=None):
+    """Run independent GoogleSQL files concurrently and return results by path."""
+    execute = partial(execute_sql, project_id, schema=schema, maximum_bytes_billed=maximum_bytes_billed)
+    return run_sql_file_batch(sql_files, execute, encoding=encoding, max_threads=max_threads)
 
 
 def load_data(project_id, dataset_id, table_id, data, *, write_disposition='WRITE_EMPTY', schema=None):

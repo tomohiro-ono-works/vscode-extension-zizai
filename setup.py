@@ -6,7 +6,7 @@ from setuptools import find_packages, setup
 
 
 root = Path(__file__).resolve().parent
-packages = ["zizai", *(f"zizai.{name}" for name in find_packages(root / "src"))]
+packages = ["ziz", "zizai", *(f"zizai.{name}" for name in find_packages(root / "src"))]
 package_dir = {"zizai": "src"}
 connector_forms = []
 for initializer in sorted((root / "connectors").glob("*/form/__init__.py")):

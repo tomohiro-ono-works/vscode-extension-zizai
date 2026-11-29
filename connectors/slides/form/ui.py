@@ -12,6 +12,8 @@ class Controls(FormControls):
         self.file_row = None
 
     def widget(self, name, label, value):
+        if name == 'input_variable':
+            return self.form._dataframe_picker(name, label)
         if self.form.model.generation == CONVERSION and name == 'input_mode':
             widget = self.form._widgets.ToggleButtons(
                 description=label, options=[('直接入力', 'text'), ('ファイル指定', 'file')],
@@ -59,4 +61,6 @@ class Controls(FormControls):
         example = folder / 'config/custom.example.css'
         return (f'組み込みCSS <code>{escape(str(default))}</code><br>'
                 f'自作CSSのひな形 <code>{escape(str(example))}</code><br>'
-                'CSS欄が空でファイルを指定した場合は、Markdownと同名のCSSがあれば使います。')
+                'CSS欄が空でファイルを指定した場合は、Markdownと同名のCSSがあれば使います。<br>'
+                '図・表を埋め込む場合は、同じPython環境にZizai Diagramsを導入し、'
+                '<code>:::: graph src=&quot;図.md&quot;</code> や <code>::: table</code> を記述します。')

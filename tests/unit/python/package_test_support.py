@@ -32,6 +32,8 @@ FORM_MODULES = {
     "windows": {"cursor", "windows_codegen", "ui"},
 }
 PACKAGE_FILES = {
+    "ziz/__init__.py",
+    "ziz/forms.py",
     "zizai/__init__.py",
     "zizai/core/__init__.py",
     "zizai/connectors.py",
@@ -41,6 +43,7 @@ PACKAGE_FILES = {
     "zizai/forms.py",
     "zizai/sql_magic.py",
     "zizai/connector_forms/controls.py",
+    "zizai/connector_forms/checkbox_dropdown.py",
     "zizai/connector_forms/analytics_controls.py",
     "zizai/connector_forms/analytics_codegen.py",
     "zizai/connector_forms/csv/sample.yaml",
@@ -50,6 +53,7 @@ PACKAGE_FILES = {
     "zizai/arithmetic_formula.py",
     "zizai/connector_codegen.py",
     "zizai/core/tabular.py",
+    "zizai/core/sql_files.py",
     "zizai/core/type_registry.py",
     "zizai/core/connector_config.py",
 } | {
@@ -104,6 +108,10 @@ class PackageArtifactTestCase(unittest.TestCase):
             shutil.copytree(
                 REPO / "src", self.source / "src",
                 ignore=shutil.ignore_patterns("__pycache__", "*.egg-info", "node_modules", "*.vsix"),
+            )
+            shutil.copytree(
+                REPO / "ziz", self.source / "ziz",
+                ignore=shutil.ignore_patterns("__pycache__"),
             )
             for connector in FORM_MODULES:
                 folder = Path("connectors") / connector / "form"

@@ -24,7 +24,8 @@ connectors:
         generation: duckdb.execute_sql_file
         fields:
           db_file: {label: DBファイル, type: file, extension: .duckdb, required: true}
-          sql_file: {label: SQLファイル, type: file, extension: .sql, required: true}
+          sql_file: {label: SQLファイル（1行に1件）, type: file_list, extension: .sql, required: true}
+          max_threads: {label: 同時実行数（複数ファイル時）, type: integer, default: 3, minimum: 1, required: true}
           encoding: {label: 文字コード, type: choice, choices: [utf8, shift_jis, cp932], default: utf8, required: true}
           output_variable: {label: 出力変数, type: text, default: result, required: true}
       create_table:

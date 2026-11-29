@@ -5,6 +5,7 @@ from unittest.mock import patch
 
 import source_test_support
 import pandas as pd
+from ipywidgets import Checkbox
 from zizai.forms import create_form
 
 
@@ -26,10 +27,24 @@ class AnalyticsFormTests(unittest.TestCase):
         fields = form.field_widgets
         self.assertEqual(fields['columns'].options, ('売上', '数量'))
         self.assertEqual(fields['group_columns'].options, ('売上', '数量', '区分'))
-        fields['columns'].value = ('売上', '数量')
+        picker = fields['columns']
+        self.assertEqual(picker.menu.layout.display, 'none')
+        picker.toggle.value = True
+        self.assertEqual(picker.menu.layout.display, '')
+        self.assertEqual([option.description for option in picker.menu.children], ['売上', '数量'])
+        for option in picker.menu.children:
+            self.assertIsInstance(option, Checkbox)
+            option.value = True
+        picker.toggle.value = False
+        self.assertEqual(picker.value, ('売上', '数量'))
         fields['group_columns'].value = ('区分',)
         self.assertFalse(form.generate_button.disabled)
         form.generate_button.click()
+        self.assertIn('statistics_df = statistics_connector.describe(  # 出力DataFrame\n', form.result)
+        self.assertIn("    columns=['売上', '数量'],  # 分析対象列\n", form.result)
+        self.assertIn("    group_columns=['区分'],  # グループ列\n", form.result)
+        self.assertIn('    data=df,  # 入力DataFrame\n', form.result)
+        self.assertIn('\n)\nstatistics_df', form.result)
         scope = {'df': data}
         with patch.object(sys, 'path', [str(shared / 'statistics'), *sys.path]):
             exec(compile(form.result, '<statistics>', 'exec'), scope)
@@ -37,7 +52,7 @@ class AnalyticsFormTests(unittest.TestCase):
         self.assertEqual(set(scope['statistics_df']['column']), {'売上', '数量'})
 
     def test_regression_selection_and_execution(self):
-        shared, data, form = self.make_form('machine_learning', 'fit_linear_regression')
+        shared, data, form = self.make_form('machine_learning', 'train_regression')
         fields = form.field_widgets
         fields['target'].value = '売上'
         fields['features'].value = ('数量',)
@@ -51,18 +66,23 @@ class AnalyticsFormTests(unittest.TestCase):
         with patch.object(sys, 'path', [str(shared / 'machine_learning'), *sys.path]):
             exec(compile(form.result, '<regression>', 'exec'), scope)
         self.assertEqual(len(scope['model'].score(data)), len(data))
+        self.assertNotIn('metrics_df', scope)
 
     def test_dataframe_switch_clears_old_selection(self):
-        _, _, form = self.make_form('machine_learning', 'fit_linear_regression')
+        _, _, form = self.make_form('machine_learning', 'train_regression')
         fields = form.field_widgets
         fields['target'].value = '売上'
         fields['features'].value = ('数量',)
         old = fields['features']
+        old.toggle.value = True
+        old_option = old.menu.children[0]
         fields['input_variable'].value = 'other'
         self.assertIsNot(old, fields['features'])
         self.assertEqual(fields['features'].options, ('別列',))
         self.assertEqual(fields['features'].value, ())
         self.assertEqual(fields['target'].value, '')
+        old_option.value = True
+        self.assertEqual(fields['features'].value, ())
         self.assertTrue(form.generate_button.disabled)
 
     def test_dtype_filtered_options(self):
@@ -89,7 +109,7 @@ class AnalyticsFormTests(unittest.TestCase):
         form = create_form(shared, namespace={'df': data, 'other': data[['float', 'date']]})
         self.addCleanup(form.close)
         form.connector.value = 'machine_learning'
-        form.action.value = 'fit_linear_regression'
+        form.action.value = 'train_regression'
         fields = form.field_widgets
         fields['input_variable'].value = 'df'
         self.assertEqual(fields['features'].options, numeric)

@@ -11,6 +11,30 @@ from zizai.form_model import FormModel
 
 
 class DuckDBConnectorTests(unittest.TestCase):
+    def test_generated_file_batch_runs_against_one_duckdb_database(self):
+        import duckdb
+
+        shared = source_test_support.REPO / 'connectors'
+        self.enterContext(patch.object(sys, 'path', [str(shared / 'duckdb'), *sys.path]))
+        folder = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        database = folder / 'source.duckdb'
+        with duckdb.connect(str(database)) as connection:
+            connection.execute('CREATE TABLE records AS SELECT 7 AS value')
+        files = [folder / f'集計 {index}.sql' for index in (1, 2)]
+        for index, source in enumerate(files, 1):
+            source.write_text(f'SELECT value + {index} AS value FROM records -- 集計', encoding='cp932')
+
+        model = FormModel(load_definition(shared))
+        model.set_connector('duckdb')
+        model.set_action('execute_sql_file')
+        model.set_value('db_file', str(database))
+        model.set_value('sql_file', '\n'.join(map(str, files)))
+        model.set_value('encoding', 'cp932')
+        scope = {}
+        exec(compile(model.generate(), '<generated DuckDB batch>', 'exec'), scope)
+        self.assertEqual(list(scope['result']), [path.as_posix() for path in files])
+        self.assertEqual([frame['value'].item() for frame in scope['result'].values()], [8, 9])
+
     def test_generated_create_table_imports_csv_and_excel_and_requires_explicit_replace(self):
         import duckdb
         from openpyxl import Workbook

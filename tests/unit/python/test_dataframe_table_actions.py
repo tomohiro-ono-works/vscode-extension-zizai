@@ -141,19 +141,19 @@ class DataFrameTableActionsTests(unittest.TestCase):
         for picker, selected in (
             (editor.keep, ('店', '部門')), (editor.pivot_by, ('年', '月')), (editor.measures, ('売上', '件数'))
         ):
-            self.assertEqual(picker.root.children[0].value, picker.label)
-            self.assertEqual(picker.options.layout.display, 'none')
+            self.assertEqual(picker.children[0].value, picker.description)
+            self.assertEqual(picker.menu.layout.display, 'none')
             picker.toggle.value = True
-            self.assertEqual(picker.options.layout.display, '')
-            self.assertIn('zizai-column-picker-open', picker.root._dom_classes)
+            self.assertEqual(picker.menu.layout.display, '')
+            self.assertIn('zizai-column-picker-open', picker._dom_classes)
             self.assertEqual(editor.settings_row.children, fields)
-            self.assertEqual(editor.menu_row.children, (picker.options,))
-            options = {option.description: option for option in picker.options.children}
+            self.assertEqual(editor.menu_row.children, (picker.menu,))
+            options = {option.description: option for option in picker.menu.children}
             for name in selected:
                 self.assertIsInstance(options[name], Checkbox)
                 options[name].value = True
             picker.toggle.value = False
-            self.assertNotIn('zizai-column-picker-open', picker.root._dom_classes)
+            self.assertNotIn('zizai-column-picker-open', picker._dom_classes)
             self.assertFalse(editor.menu_row.children)
             self.assertEqual(picker.value, selected)
             picker.toggle.value = True
@@ -182,7 +182,7 @@ class DataFrameTableActionsTests(unittest.TestCase):
         editor.mode.value = 'unpivot'
         for picker, selected in ((editor.keep, ('店舗', '部門')), (editor.unpivot_by, ('4月', '5月'))):
             picker.toggle.value = True
-            for option in picker.options.children:
+            for option in picker.menu.children:
                 option.value = option.description in selected
             picker.toggle.value = False
         editor.key_name.value = '月'

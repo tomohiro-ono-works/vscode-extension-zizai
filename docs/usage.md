@@ -8,21 +8,21 @@
 
 ②の導入成功後、ZizAIルート直下のビルド作業フォルダーと確認できた `build/` を削除します。保持したい場合は、0で `clean_build = False` にします。
 
-セットアップ手順⑤でスニペットを登録できます。カーネルを起動・再起動したら `@zizai_load` で読み込み、フォームを開くときに `@zizai_form` を使います。
+セットアップ手順⑤でスニペットを登録できます。カーネルを起動・再起動したら `@ziz_load` で読み込み、フォームを開くときに `@ziz_form` を使います。
 
 <a id="connector-magics"></a>
 ## コネクタ別に開く・SQLを実行する
 
-カーネルを起動したら `@zizai_load` の `%load_ext zizai.forms` を1回実行します。
+カーネルを起動したら `@ziz_load` の `%load_ext ziz.forms` を1回実行します。
 
 | スニペット | マジック | 動作 |
 | --- | --- | --- |
-| `@zizai_bq` | `%zizai_bq` | BigQueryを選択したフォームを開く |
-| `@zizai_duck` | `%zizai_duck` | DuckDBを選択したフォームを開く |
-| `@zizai_csv` | `%zizai_csv` | CSVを選択したフォームを開く |
-| `@zizai_excel` | `%zizai_excel` | Excelを選択したフォームを開く |
+| `@bq` | `%bq` | BigQueryを選択したフォームを開く |
+| `@duck` | `%duck` | DuckDBを選択したフォームを開く |
+| `@csv` | `%csv` | CSVを選択したフォームを開く |
+| `@excel` | `%excel` | Excelを選択したフォームを開く |
 
-BigQueryとDuckDBでSQLを実行するときは、フォーム用スニペットで入った `%zizai_bq` または `%zizai_duck` に `%` を1つ足して、`%%zizai_bq` または `%%zizai_duck` にします。SQLはその次の行に書きます。
+BigQueryとDuckDBでSQLを実行するときは、フォーム用スニペットで入った `%bq` または `%duck` に `%` を1つ足して、`%%bq` または `%%duck` にします。SQLはその次の行に書きます。
 
 BigQueryには追加ライブラリ `bigquery` と既存のApplication Default Credentials、DuckDBには `duckdb` と既存のDBファイルが必要です。SQLの前にPythonセルで接続先を指定します。
 
@@ -34,14 +34,14 @@ zizai_duck_db = "C:/data/local.duckdb"
 BigQueryでセルに結果を表示する例です。
 
 ```sql
-%%zizai_bq
+%%bq
 SELECT 1 AS value
 ```
 
 DuckDBで結果を `df` に代入する例です。接続先の既存DB内で実行します。
 
 ```sql
-%%zizai_duck > df
+%%duck > df
 SELECT 1 AS value
 ```
 
@@ -50,16 +50,58 @@ SELECT 1 AS value
 フォームの「SQL実行（直接入力）」では、接続先、SQL本文、出力先を入力して「コード生成」を押します。生成結果をPythonセルの先頭から貼り付けて実行します。接続先はBigQueryの `--project-id` またはDuckDBの `--db-file` に入り、出力先は `>` の後に入ります。出力先を空欄にするとセルに結果を表示します。
 
 ```sql
-%%zizai_bq --project-id "YOUR_GCP_PROJECT" > result
+%%bq --project-id "YOUR_GCP_PROJECT" > result
 SELECT 1 AS value
 ```
 
-CSVとExcelのフォーム表示は `%zizai_csv` と `%zizai_excel` で行えます。`%%` で書く場合は、IPythonのセルマジックに必要な本文として次の行にコメントを置きます。
+SQL本文に値を差し込む場合は、`%%bq` と `%%duck` の先頭行に `--param:名前=値` を指定し、本文に `{名前}` と書きます。`--param` は複数指定できます。Pythonセルで `start_date = "2026-11-01"` を定義してから、次のように使えます。
+
+```sql
+%%bq --param:店舗="東京 本店" --param:開始日=$start_date --param:件数=10 > df
+SELECT '{店舗}' AS store, DATE '{開始日}' AS start_date
+LIMIT {件数}
+```
+
+`$start_date` は現在のNotebookのPython変数を文字列に変換します。空白を含む値や `$` で始まる文字列を直接渡すときは、引数を二重引用符で囲みます。値はSQLにそのまま差し込むため、文字列を囲むシングルクォートなどはSQL本文に書き、信頼できる値を使ってください。
+
+`%%bq`、`%%duck`、`%%vec` の引数は、行末に `\` を置いて次の行に続けられます。最後の引数行に `\` は付けず、その次の行からSQLや検索文を書きます。
+
+```sql
+%%bq --project-id "YOUR_GCP_PROJECT" \
+  --param:開始日=$start_date \
+  > df
+SELECT DATE '{開始日}' AS start_date
+```
+
+### SQLファイルを並行実行する
+
+フォームでは、BigQueryまたはDuckDBの **SQL実行（ファイル）** を選びます。**参照…** でSQLファイルをまとめて選ぶか、ファイルの絶対パスを１行に１件ずつ入力します。**同時実行数** の初期値は３です。選んだ文字コードは全ファイルに適用され、BigQueryでは出力スキーマも適用されます。生成したコードを実行すると、１ファイルならDataFrame、複数ならファイルのパスをキーとするDataFrameの辞書を得られます。
+
+SQLファイルを実行するときは、`%bq` / `%duck` の後にファイル名やパスを並べます。空白を含むパスは引用符で囲みます。同時実行数は既定で最大３件で、`--max-threads` で変更できます。行末の `\` で次の行に引数を続けられます。
+
+```python
+%bq 01_売上.sql \
+    02_在庫.sql \
+    03_配送.sql \
+    > results
+```
+
+```python
+%duck "集計 A.sql" "集計 B.sql" --max-threads 2 > results
+```
+
+SQLファイルはUTF-8で読み込み、相対パスはカーネルの作業フォルダーが基準です。`--param:名前=値` はすべてのファイルに適用できます。接続先はNotebookの `zizai_bq_project` / `zizai_duck_db`、または既存の `--project-id` / `--db-file` で指定します。
+
+複数ファイルの結果は、指定したパスをキーとするDataFrameの辞書です。たとえば `results["01_売上.sql"]` で取り出せます。ファイルを１つ指定した場合はDataFrameを返し、`> ファイル名.csv` / `> ファイル名.xlsx` も使えます。
+
+並行実行には、互いの完了を待つ必要がないSQLを指定します。DuckDBで同じ行やテーブルに更新が重なる場合は、`--max-threads 1` で指定順に実行できます。SQL実行中のエラーにはファイル名が表示されます。各ファイルのSQLは独立して実行されるため、他のファイルで完了したDB更新はそのまま残ります。
+
+CSVとExcelのフォーム表示は `%csv` と `%excel` で行えます。`%%` で書く場合は、IPythonのセルマジックに必要な本文として次の行にコメントを置きます。
 
 <a id="slides-connector"></a>
 ## MarkdownをPPTXへ変換
 
-Notebookで `%zizai_form` を開き、**スライド → MarkdownをPPTXに変換** を選びます。「直接入力」でMarkdown本文を貼るか、「ファイル指定」で `.md` を選びます。保存先とPPTXファイル名を指定し、生成したPythonコードをセルで実行すると編集可能なPPTXを新規作成します。
+Notebookで `%ziz_form` を開き、**スライド → MarkdownをPPTXに変換** を選びます。「直接入力」でMarkdown本文を貼るか、「ファイル指定」で `.md` を選びます。保存先とPPTXファイル名を指定し、生成したPythonコードをセルで実行すると編集可能なPPTXを新規作成します。
 
 ### 配置と初期設定
 
@@ -75,21 +117,58 @@ Notebookで `%zizai_form` を開き、**スライド → MarkdownをPPTXに変�
 
 フォームには実際の既定CSSとひな形のパスが表示されます。相対画像パスの基準は、ファイル指定ではMarkdownのフォルダー、直接入力ではカーネルの作業フォルダーです。上流の版とライセンスは [references/](../connectors/slides/references/) を参照してください。
 
+### スライドに図や表を入れる
+
+図・表の記法を使う場合は、上流の [Zizai Diagrams v0.7.0](https://github.com/tomohiro-ono-works/marp-css-design/tree/1517d94cdba45b6acab52466f00b2eaf2b7290a6/zizai-diagrams) をNotebookと同じPython環境に導入します。上流をローカルに取得済みの場合は、その `zizai-diagrams` フォルダーを `python -m pip install` に指定します。通常のMarkdownは組み込みエンジンで変換できます。
+
+スライドのMarkdownに、図を参照する行や表を記述します。
+
+```markdown
+# 進捗報告
+
+:::: graph src="process.md" height=320px
+
+---
+
+# 進捗一覧
+
+::: table standard
+| 項目 | 状態 |
+| --- | --- |
+| データ集計 {icon=gcp.bigquery} | 完了 |
+:::
+```
+
+`process.md` にはスイムレーン、BPMN、ガントチャートなどの図を１つ記述します。参照先は入力Markdownのフォルダー内に置きます。直接入力の場合はカーネルの作業フォルダーが基準です。フォームのCSS欄、またはMarkdownと同名のCSSで図や表の見た目も設定できます。図と表はPowerPointで個別に編集できる図形やテキストになり、図の矢印はコネクタになります。 [記法とサンプル](https://github.com/tomohiro-ono-works/marp-css-design/tree/1517d94cdba45b6acab52466f00b2eaf2b7290a6/zizai-diagrams/examples)
+
+独自のSVGアイコンを使う場合は、PNG互換画像の生成に CairoSVG と Cairo が必要です。組み込みアイコンは図示パッケージに含まれています。
+
+### PPTXの文字と画像を取得する
+
+セットアップNotebookで **スライド** を選ぶと、読み込みと画像配置に必要な依存ライブラリも入ります。フォームで **PPTXから文字・画像を読み込む** を選び、元の `.pptx` を指定します。
+
+- `text_df` にスライド番号、図形名、タイトル・見出しなどの種類、本文が入ります。PowerPointの表はセルごとに行番号と列番号も取得します。
+- `images_df` に配置ごとの画像データ、スライド番号、位置、サイズ、回転、トリミングが入ります。**画像ファイルの保存先** を選ぶと、同じ画像を１ファイルにまとめて保存し、パスを `image_path` に記録します。画像の配置ごとの行は残ります。
+
+**画像をPPTXに配置する** で `images_df` を選ぶと、元と同じ枚数・サイズの新しいPPTXに画像を配置します。グループ化した画像の位置も保存します。位置とサイズの列はEMU単位です（1 cmは360,000 EMU）。
+
+読み込み対象はスライド上の文字、PowerPointの表、埋め込み画像です。画像内の文字にはOCRが必要です。SVGが互換画像付きで保存されている場合は、互換画像を取得します。新しいPPTXへの再配置は画像が対象で、取得した文字はDataFrameから利用できます。
+
 ## Windowsのファイル操作（TASK-027）
 
 Notebookのカーネルに `[forms,windows]` 付きのwheelを導入します。[Windows資産](../connectors/windows/)のPythonとYAMLを共通フォルダーの `windows/` へ置き、`configure_connectors` で登録します。
 
-`%zizai_form` の「Windows」から、ファイル名検索、ファイル内の文字列検索、Markdown作成、ファイル名の変更・移動を選べます。生成したコードをNotebookのPythonセルで実行すると、検索結果は `df`、保存や移動の結果は `result` に入ります。移動先に同名ファイルがあると停止します。Markdownは既定で新規作成し、追記・上書きは書き込み方法で選びます。
+`%ziz_form` の「Windows」から、ファイル名検索、ファイル内の文字列検索、Markdown作成、ファイル名の変更・移動を選べます。生成したコードをNotebookのPythonセルで実行すると、検索結果は `df`、保存や移動の結果は `result` に入ります。移動先に同名ファイルがあると停止します。Markdownは既定で新規作成し、追記・上書きは書き込み方法で選びます。
 
 「クリック」「文字入力」「キー入力」には操作の前後それぞれに待機秒数を指定できます（既定は0秒）。ローカルWindowsで生成コードを実行すると、指定座標や操作時点のカーソル位置・入力先が対象になります。アプリを切り替える場合は、操作前の待機中に切り替えてください。
 
 ## Windowsバッチファイル実行（TASK-018）
 
-`[forms,shell]` 付きのwheelを導入し、[Shell資産](../connectors/shell/)を共通フォルダーへ登録します。`%zizai_form` の「Shell」→「バッチファイル実行」で、`参照…` から `.bat` を選びます。引数が必要な場合は `["入力 1", "入力 2"]` のようなJSON配列を入力します。生成コードを実行すると標準出力・標準エラー・終了コードを受け取れます。
+`[forms,shell]` 付きのwheelを導入し、[Shell資産](../connectors/shell/)を共通フォルダーへ登録します。`%ziz_form` の「Shell」→「バッチファイル実行」で、`参照…` から `.bat` を選びます。引数が必要な場合は `["入力 1", "入力 2"]` のようなJSON配列を入力します。生成コードを実行すると標準出力・標準エラー・終了コードを受け取れます。
 
 ## Python実行（TASK-016）
 
-`[forms,python]` 付きのwheelを導入し、[Python資産](../connectors/python/)を共通フォルダーの `python/` へ配置して `configure_connectors` で再登録します。`%zizai_form` の「Python」→「Python実行（ファイル）」で、引数なしの `main()` を持つ `.py` ファイルを `参照…` から選びます。
+`[forms,python]` 付きのwheelを導入し、[Python資産](../connectors/python/)を共通フォルダーの `python/` へ配置して `configure_connectors` で再登録します。`%ziz_form` の「Python」→「Python実行（ファイル）」で、引数なしの `main()` を持つ `.py` ファイルを `参照…` から選びます。
 
 生成コードを実行すると、Notebookのカーネルと同じPython環境で `main()` が動き、戻り値が出力変数（初期値 `result`）に入ります。スクリプトが利用するライブラリはカーネルの環境に導入してください。
 
@@ -97,7 +176,7 @@ Notebookのカーネルに `[forms,windows]` 付きのwheelを導入します。
 
 RENAMEの「参照…」は、まだファイルが選ばれていなければ `connectors/dataintegration/references/` から開きます。[RENAME.example.csv](../connectors/dataintegration/references/RENAME.example.csv) を別名でコピーし、列名の対応を書いて使えます。
 
-カーネルと同じPython環境にwheelを`[forms,dataintegration]`付きで導入します。[データ統合資産](../connectors/dataintegration/)を共通フォルダーの`dataintegration/`へ配置し、`configure_connectors`で再登録します。`%zizai_form`の「データ統合」→「RENAMEリストで列名変更」で入力変数を指定し、`参照…`からRENAMEのCSVファイルを選びます。生成コードをPythonセルで実行すると、変更後のDataFrameが初期値 `renamed_df` の出力変数に入ります。
+カーネルと同じPython環境にwheelを`[forms,dataintegration]`付きで導入します。[データ統合資産](../connectors/dataintegration/)を共通フォルダーの`dataintegration/`へ配置し、`configure_connectors`で再登録します。`%ziz_form`の「データ統合」→「RENAMEリストで列名変更」で入力変数を指定し、`参照…`からRENAMEのCSVファイルを選びます。生成コードをPythonセルで実行すると、変更後のDataFrameが初期値 `renamed_df` の出力変数に入ります。
 
 ```csv
 origin_name,replaced_name,description,ziz_datatype
@@ -109,7 +188,7 @@ origin_name,replaced_name,description,ziz_datatype
 
 ## DataFrameの条件・値加工（TASK-021・TASK-022）
 
-`%zizai_form` の「データ統合 → 条件・値加工」で入力DataFrameを選びます。処理一覧の下のフォームで対象列、処理分類、操作の順に選びます。「編集」を押すと、その処理の直下にフォームが表示されます。
+`%ziz_form` の「データ統合 → 条件・値加工」で入力DataFrameを選びます。処理一覧の下のフォームで対象列、処理分類、操作の順に選びます。「編集」を押すと、その処理の直下にフォームが表示されます。
 
 生成コードは一覧の上から順に全行を処理し、元表を保持したまま結果を `processed_df` に返します。例えば、値を加算してから条件を設定すると、加算後の値で抽出します。
 
@@ -119,7 +198,7 @@ origin_name,replaced_name,description,ziz_datatype
 
 ## DataFrameの列操作（TASK-020）
 
-Notebookのカーネルに `[forms,dataintegration]` 付きの更新wheelを導入し、共通フォルダーにあるデータ統合のPythonとYAMLを更新してカーネルを再起動します。DataFrameを作成したあとに `%zizai_form` を表示し、「データ統合」→「列操作」から入力の変数を選びます。
+Notebookのカーネルに `[forms,dataintegration]` 付きの更新wheelを導入し、共通フォルダーにあるデータ統合のPythonとYAMLを更新してカーネルを再起動します。DataFrameを作成したあとに `%ziz_form` を表示し、「データ統合」→「列操作」から入力の変数を選びます。
 
 列見出しを右クリックすると削除と型変換を選べます。型変換は表の上で変換先を選び、「変更を追加」で確定します。削除予定の列は灰色になり、右クリックの「元に戻す」で復元できます。列名はダブルクリックで編集し、Enterで確定します。並び替えは列見出しをドラッグ＆ドロップします。
 
@@ -129,13 +208,13 @@ Notebookのカーネルに `[forms,dataintegration]` 付きの更新wheelを導�
 
 ## BigQueryフォーム（TASK-014）
 
-カーネルと同じ環境に開発版のwheelを`[forms,bigquery]`付きで導入します。[BigQuery資産](../connectors/bigquery/)を共通フォルダーの `bigquery/` に置き、`configure_connectors` で再登録します。`%zizai_form` のBigQueryから「SQL実行（ファイル）」または「データロード」を選んでコードを生成します。SQL実行では `参照…` から `.sql` を選びます。出力変数の初期値は `result` です。生成コードを実行すると、指定したプロジェクトと既存のApplication Default Credentialsを使用します。
+カーネルと同じ環境に開発版のwheelを`[forms,bigquery]`付きで導入します。[BigQuery資産](../connectors/bigquery/)を共通フォルダーの `bigquery/` に置き、`configure_connectors` で再登録します。`%ziz_form` のBigQueryから「SQL実行（ファイル）」または「データロード」を選んでコードを生成します。SQL実行では `参照…` から `.sql` を選びます。出力変数の初期値は `result` です。生成コードを実行すると、指定したプロジェクトと既存のApplication Default Credentialsを使用します。
 
 ロードの初期値は「新規／空テーブル」です。既存データを追記・置換する場合は対応するモードを選択します。任意のロード用スキーマは `[{"name":"id","type":"INTEGER"}]` のようなBigQuery形式です。
 
 ## DuckDBフォーム（TASK-013）
 
-Notebookのカーネルと同じPython環境に開発版のwheelを `[forms,duckdb]` 付きで導入します。[DuckDB資産](../connectors/duckdb/)を共通フォルダーの `duckdb/` に置き、`configure_connectors` で登録してからカーネルを再起動します。`%zizai_form` で「DuckDB」→「DBファイル作成」を選び、保存先フォルダーとファイル名を指定します。生成コードを実行するとDBファイルの情報が `result` に入ります。既存DBを指定した場合は中のテーブルを保持します。
+Notebookのカーネルと同じPython環境に開発版のwheelを `[forms,duckdb]` 付きで導入します。[DuckDB資産](../connectors/duckdb/)を共通フォルダーの `duckdb/` に置き、`configure_connectors` で登録してからカーネルを再起動します。`%ziz_form` で「DuckDB」→「DBファイル作成」を選び、保存先フォルダーとファイル名を指定します。生成コードを実行するとDBファイルの情報が `result` に入ります。既存DBを指定した場合は中のテーブルを保持します。
 
 「SQL実行（ファイル）」では、既存のDBとSQLファイルをそれぞれ `参照…` から選びます。SQLからはそのDB内のテーブルを参照できます。SQLファイルの文字コードはUTF-8、Shift_JIS、CP932から選べます。
 
@@ -145,7 +224,7 @@ Notebookのカーネルと同じPython環境に開発版のwheelを `[forms,duck
 
 `zizai_runtime-0.0.3.dev0-py3-none-any.whl[forms,excel]`をNotebookのカーネルと同じPython環境に導入します。CSVも使う場合は`[forms,csv,excel]`を指定します。[Excel資産の正本](../connectors/excel/)の`excel_connector.py`と`excel_definition.yaml`を共通フォルダーの`excel/`へ配置します。既にCSVを登録した環境でも、Excelを追加したら`configure_connectors`で同じ共通フォルダーを再登録し、カーネルを再起動してください。
 
-`%load_ext zizai.forms`と`%zizai_form`でフォームを表示します。「読み込み」と「範囲読み込み」は、入力ファイル欄の`参照…`から`.xlsx`を選びます。「書き出し」は保存先フォルダーとファイル名を指定します。生成コードをPythonセルへ貼って実行してください。範囲読み込みのヘッダー行とデータ開始行は、指定範囲の先頭を1とします。書き出し先の既定は`output.xlsx`の`シート1`です。`create_or_replace`は対象シートを置換し、`create_or_insert`は既存の対象シートの末尾にヘッダーなしで追記します。生成コードは通常の`import excel_connector`を使います。
+`%load_ext ziz.forms`と`%ziz_form`でフォームを表示します。「読み込み」と「範囲読み込み」は、入力ファイル欄の`参照…`から`.xlsx`を選びます。「書き出し」は保存先フォルダーとファイル名を指定します。生成コードをPythonセルへ貼って実行してください。範囲読み込みのヘッダー行とデータ開始行は、指定範囲の先頭を1とします。書き出し先の既定は`output.xlsx`の`シート1`です。`create_or_replace`は対象シートを置換し、`create_or_insert`は既存の対象シートの末尾にヘッダーなしで追記します。生成コードは通常の`import excel_connector`を使います。
 
 ### CSV・Excelの行プレビュー
 
@@ -181,8 +260,8 @@ configure_connectors("D:/shared/connectors")  # このPython環境へ一度登�
 定義ファイルや`ZIZAI_CONNECTORS_DIR`を切り替えても、Pythonの検索先は自動変更しません。別の共有元のコードを使うときは、そのPython環境で再登録してください。標準importの名前衝突や読み込み済みモジュールの扱いは、Pythonの通常の動作に従います。
 
 ```python
-%load_ext zizai.forms
-%zizai_form
+%load_ext ziz.forms
+%ziz_form
 ```
 
 CSV・読み込みを選んで設定し、生成コードを通常のPythonセルへコピーして実行するとDataFrameを返します。書き出しでは入力変数・保存先・ファイル名を確認して実行します。既存ファイルは上書きされます。同じフォームでアクションを切り替えると有効な値を保持するため、ファイル名も確認してください。生成だけではモジュールimportやファイルの読み書きはしません。存在・権限等は実行時にPythonが確認します。
@@ -210,7 +289,7 @@ CSV・読み込みを選んで設定し、生成コードを通常のPythonセ�
 必要に応じて標準のカーネル再起動後、次を実行します。
 
 ```python
-%load_ext zizai.forms
+%load_ext ziz.forms
 %form
 ```
 
@@ -325,6 +404,23 @@ python -c 'from setuptools.build_meta import build_wheel; build_wheel("dist")'
 
 新しい設定の構築・検索では、[connectors/vector/config/vector-db/](../connectors/vector/config/vector-db/) が最初に表示されます。既存のDBは、フォームの「参照…」でそのフォルダーを指定できます。試用DBの置き場は [connectors/vector/references/](../connectors/vector/references/) を参照してください。
 
-Notebookのカーネル環境に開発版のwheelを `[forms,vector]` 付きで導入し、[Vector資産](../connectors/vector/) のPythonとYAMLを共通フォルダーの `vector/` に置いて `configure_connectors` で登録します。`%zizai_form` の「Vector」から「ベクトルDB構築・更新」または「ベクトル検索」を選べます。初回実行時に埋め込みモデルがローカルにない場合は、モデルの取得が発生します。アクセス先とモデルは利用する環境で確認してください。
+Notebookのカーネル環境に開発版のwheelを `[forms,vector]` 付きで導入し、[Vector資産](../connectors/vector/) のPythonとYAMLを共通フォルダーの `vector/` に置いて `configure_connectors` で登録します。`%ziz_form` の「Vector」から「ベクトルDB構築・更新」または「ベクトル検索」を選べます。初回実行時に埋め込みモデルがローカルにない場合は、モデルの取得が発生します。アクセス先とモデルは利用する環境で確認してください。
+
+Notebookで `%load_ext ziz.forms` を実行すると、`%%vec` でも検索できます。1行目にコレクション名を書き、2行目から検索文を書きます。本文は改行を含めて1件の検索文になり、上位5件をDataFrameとしてセルに表示します。
+
+```text
+%%vec 社内FAQ
+出張旅費を精算する方法を知りたいです。
+領収書を紛失した場合の手続きも教えてください。
+```
+
+コレクション名だけを指定すると、登録したVectorコネクタの `config/vector-db/` から探します。ファイル名とコレクション名を指定する場合は、ファイル名を先に書きます。
+
+```text
+%%vec "C:/データ/社内FAQ.vector.duckdb" 社内FAQ
+領収書を紛失した場合の手続きを教えてください。
+```
+
+ZizAIのベクトルDBは1ファイルにつき1コレクションです。コレクション名を指定した場合は、ファイル名から `.vector.duckdb` を除いた名前と一致する必要があります。ファイル名だけでも検索できます。
 
 ベクトルを登録したあと、検索フォームの「検索方法」でコサイン類似度・ユークリッド距離・マンハッタン距離をその都度選びます。登録の「補正検索の詳細設定」で補正を有効にすると、「コサイン類似度（補正込み）」と「コサイン類似度（補正前後を比較）」も使えます。

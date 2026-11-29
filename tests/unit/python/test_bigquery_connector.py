@@ -2,6 +2,7 @@
 from pathlib import Path
 import sys
 import tempfile
+from threading import Barrier
 import unittest
 from unittest.mock import Mock, patch
 
@@ -58,6 +59,31 @@ class BigQueryConnectorTests(unittest.TestCase):
                 self.assertEqual(client.query.call_args.kwargs['job_config'].maximum_bytes_billed, 1)
             factory.assert_called_with(project='fixture-project')
             self.assertEqual(client.close.call_count, 2)
+
+    def test_generated_file_batch_keeps_encoding_schema_and_parallelism(self):
+        import bigquery_connector
+
+        folder = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        files = [folder / f'調査 {index}.sql' for index in (1, 2)]
+        for index, path in enumerate(files, 1):
+            path.write_text(f'SELECT {index} -- 集計', encoding='shift_jis')
+        schema = '[{"origin_name":"f0_","new_name":"answer"}]'
+        started = Barrier(2)
+
+        def query(project, sql, *, schema, maximum_bytes_billed):
+            self.assertEqual(project, 'fixture-project')
+            self.assertIn('answer', schema)
+            self.assertIsNone(maximum_bytes_billed)
+            started.wait(timeout=5)
+            return sql
+
+        with patch.object(bigquery_connector, 'execute_sql', side_effect=query) as execute:
+            code = self.generate('execute_sql_file', sql_file='\n'.join(map(str, files)),
+                                 encoding='shift_jis', output_schema=schema, max_threads=2)
+            execute.assert_not_called()
+            exec(compile(code, '<generated BigQuery batch>', 'exec'), self.namespace)
+            self.assertEqual(list(self.namespace['result'].items()),
+                             [(path.as_posix(), f'SELECT {index} -- 集計') for index, path in enumerate(files, 1)])
 
     def test_load_modes_and_schema_reach_the_mock_client(self):
         import pandas as pd

@@ -25,6 +25,8 @@ def valid_value(field, value, *, require=False):
         return value in field['choices']
     if kind in ('file', 'folder'):
         return Path(value).is_absolute()
+    if kind == 'file_list':
+        return all(Path(line.strip()).is_absolute() for line in value.splitlines() if line.strip())
     return kind in ('text', 'textarea')
 
 
@@ -117,13 +119,13 @@ def parse_definition(text):
                 if not isinstance(name, str) or not ID.fullmatch(name) or not isinstance(field, dict):
                     raise ValueError('入力項目の定義が不正です。')
                 _label(field.get('label'))
-                if field.get('type') not in {'text', 'textarea', 'choice', 'file', 'folder', 'integer', 'checkbox'}:
-                    raise ValueError('項目型はtext/textarea/choice/file/folder/integer/checkboxにしてください。')
+                if field.get('type') not in {'text', 'textarea', 'choice', 'file', 'file_list', 'folder', 'integer', 'checkbox'}:
+                    raise ValueError('項目型はtext/textarea/choice/file/file_list/folder/integer/checkboxにしてください。')
                 if set(field) - {'label', 'type', 'required', 'default', 'choices', 'minimum', 'extension'}:
                     raise ValueError('入力項目に未対応の設定があります。')
-                if 'extension' in field and (field['type'] != 'file' or not isinstance(field['extension'], str)
+                if 'extension' in field and (field['type'] not in ('file', 'file_list') or not isinstance(field['extension'], str)
                                              or not re.fullmatch(r'\.[A-Za-z0-9]+', field['extension'])):
-                    raise ValueError('extensionはfile項目の拡張子を指定してください。')
+                    raise ValueError('extensionはfileまたはfile_list項目の拡張子を指定してください。')
                 if 'required' in field and type(field['required']) is not bool:
                     raise ValueError('requiredはtrue/falseにしてください。')
                 if field['type'] == 'choice':

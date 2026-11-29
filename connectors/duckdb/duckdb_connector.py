@@ -1,8 +1,10 @@
 """Local DuckDB operations adapted from ZizAI 64a1be1."""
 from datetime import datetime
+from functools import partial
 from pathlib import Path
 
 import duckdb
+from zizai.core.sql_files import DEFAULT_MAX_THREADS, run_sql_file_batch
 from zizai.core.tabular import TabularOperations
 
 
@@ -11,6 +13,7 @@ _DB_ONLY_CONFIG = {
     'autoinstall_known_extensions': 'false',
     'autoload_known_extensions': 'false',
     'allow_community_extensions': 'false',
+    'lock_configuration': 'true',
 }
 
 
@@ -47,7 +50,6 @@ def execute_sql(db_file, sql):
     """Run trusted SQL against an existing database with external access disabled."""
     path = _existing_db_path(db_file)
     with duckdb.connect(str(path), config=_DB_ONLY_CONFIG) as connection:
-        connection.execute('SET lock_configuration = true')
         cursor = connection.execute(sql)
         if cursor.description is not None:
             result = cursor.df()
@@ -63,6 +65,12 @@ def execute_sql(db_file, sql):
 def execute_sql_file(db_file, sql_file, *, encoding='utf8'):
     """Read the selected script in Python, then run it with the same SQL settings."""
     return execute_sql(db_file, Path(sql_file).read_text(encoding=encoding))
+
+
+def execute_sql_files(db_file, sql_files, *, encoding='utf8', max_threads=DEFAULT_MAX_THREADS):
+    """Run independent SQL files using separate restricted connections."""
+    path = _existing_db_path(db_file)
+    return run_sql_file_batch(sql_files, partial(execute_sql, path), encoding=encoding, max_threads=max_threads)
 
 
 def create_table(db_file, data, table_name='table1', *, replace=False):
