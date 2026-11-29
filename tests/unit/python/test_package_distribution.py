@@ -81,12 +81,12 @@ with patch.dict(os.environ, settings), patch('zizai.core.connector_config._site_
             'magic': True, 'executed': False,
         })
 
-    def test_form_dependencies_are_optional_and_default_install_does_not_load_ui(self):
+    def test_form_and_connector_dependencies_are_optional(self):
         with zipfile.ZipFile(self.wheel()) as archive:
             name = next(n for n in archive.namelist() if n.endswith('.dist-info/METADATA'))
             metadata = Parser().parsestr(archive.read(name).decode('utf-8'))
         requirements = metadata.get_all('Requires-Dist')
-        self.assertEqual(len(requirements), 44)
+        self.assertEqual(len(requirements), 57)
         forms = [item for item in requirements if 'extra == "forms"' in item]
         csv = [item for item in requirements if 'extra == "csv"' in item]
         python_extra = [item for item in requirements if 'extra == "python"' in item]
@@ -98,6 +98,8 @@ with patch.dict(os.environ, settings), patch('zizai.core.connector_config._site_
         duckdb = [item for item in requirements if 'extra == "duckdb"' in item]
         excel = [item for item in requirements if 'extra == "excel"' in item]
         fulltext = [item for item in requirements if 'extra == "fulltext-search"' in item]
+        knowledge = [item for item in requirements if 'extra == "knowledge"' in item]
+        nlp = [item for item in requirements if 'extra == "nlp"' in item]
         vector = [item for item in requirements if 'extra == "vector"' in item]
         statistics = [item for item in requirements if 'extra == "statistics"' in item]
         machine_learning = [item for item in requirements if 'extra == "machine-learning"' in item]
@@ -134,10 +136,20 @@ with patch.dict(os.environ, settings), patch('zizai.core.connector_config._site_
         self.assertEqual({item.split(';')[0].strip() for item in fulltext}, {
             'pandas==3.1.1', 'numpy==2.5.4',
         })
+        self.assertEqual({item.split(';')[0].strip() for item in knowledge}, {
+            'rdflib<8,>=7.1', 'pandas==3.1.1', 'numpy==2.5.4',
+        })
+        self.assertEqual({item.split(';')[0].strip() for item in nlp}, {
+            'pandas==3.1.1', 'numpy==2.5.4', 'ginza<6,>=5.2', 'ja-ginza<6,>=5.2',
+            'scikit-learn<2,>=1.7', 'networkx<4,>=3', 'keybert<1,>=0.8',
+            'sentence-transformers==6.3.0', 'torch==2.15.0', 'transformers==5.23.0',
+        })
         self.assertEqual({item.split(';')[0].strip() for item in vector}, {
             'duckdb==2.0.0', 'pandas==3.1.1', 'numpy==2.5.4', 'sentence-transformers==6.3.0',
             'torch==2.15.0', 'transformers==5.23.0',
         })
+
+    def test_default_install_does_not_load_ui_or_connector_dependencies(self):
         python = self.fresh_python()
         self.install(python, self.wheel())
         result = self.probe(python, '''

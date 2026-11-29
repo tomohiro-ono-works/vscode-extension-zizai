@@ -23,6 +23,8 @@ FORM_MODULES = {
     "duckdb": {"duckdb_codegen"},
     "excel": {"excel_codegen", "preview"},
     "fulltext_search": set(),
+    "knowledge": {"knowledge_codegen"},
+    "nlp": set(),
     "statistics": set(),
     "machine_learning": set(),
     "python": {"python_codegen"},

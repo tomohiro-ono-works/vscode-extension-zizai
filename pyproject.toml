@@ -19,6 +19,12 @@ dataintegration = ["pandas==3.1.1", "numpy==2.5.4"]
 duckdb = ["duckdb==2.0.0", "pandas==3.1.1", "numpy==2.5.4"]
 excel = ["pandas==3.1.1", "numpy==2.5.4", "openpyxl==3.1.5", "defusedxml==0.7.1"]
 fulltext_search = ["pandas==3.1.1", "numpy==2.5.4"]
+knowledge = ["rdflib>=7.1,<8", "pandas==3.1.1", "numpy==2.5.4"]
+nlp = [
+    "pandas==3.1.1", "numpy==2.5.4", "ginza>=5.2,<6", "ja-ginza>=5.2,<6",
+    "scikit-learn>=1.7,<2", "networkx>=3,<4", "keybert>=0.8,<1",
+    "sentence-transformers==6.3.0", "torch==2.15.0", "transformers==5.23.0",
+]
 python = ["pandas==3.1.1", "numpy==2.5.4"]
 shell = ["pandas==3.1.1", "numpy==2.5.4"]
 slides = ["pandas==3.1.1", "numpy==2.5.4", "python-pptx==1.0.2"]
