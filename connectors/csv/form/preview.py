@@ -2,23 +2,33 @@
 import csv
 from itertools import islice
 
+from ...core.csv_delimiters import INTERNAL_SEPARATOR, normalize_delimiter, replace_separators
+
+
+def delimiter_picker(widgets, label, value):
+    return widgets.Combobox(description=label, value=value, options=(',', r'\t', '|', '||'),
+                            ensure_option=False, placeholder='選択または入力')
+
 
 def read_preview_rows(path, settings, *, max_rows, max_cols):
-    delimiter = settings['delimiter'] or ','
-    if delimiter in (r'\t', 'tab', 'TAB'):
-        delimiter = '\t'
+    delimiter = normalize_delimiter(settings['delimiter'])
     encoding = settings['encoding']
     if encoding is None:
         raise ValueError('文字コードを選択してください。')
     with path.open(encoding='utf-8-sig' if encoding == 'utf-8' else encoding, newline='') as handle:
-        return [row[:max_cols] for row in islice(csv.reader(handle, delimiter=delimiter), max_rows)]
+        if len(delimiter) == 1:
+            rows = csv.reader(handle, delimiter=delimiter)
+        else:
+            rows = csv.reader(replace_separators(handle, delimiter, INTERNAL_SEPARATOR),
+                              delimiter=INTERNAL_SEPARATOR)
+        return [row[:max_cols] for row in islice(rows, max_rows)]
 
 
 def make_settings(widgets, path, fields):
     encoding = fields['encoding']
     return {
         'encoding': widgets.Dropdown(description='文字コード', options=encoding.options, value=encoding.value),
-        'delimiter': widgets.Text(description='区切り文字', value=fields['delimiter'].value, continuous_update=False),
+        'delimiter': delimiter_picker(widgets, '区切り文字', fields['delimiter'].value),
     }
 
 

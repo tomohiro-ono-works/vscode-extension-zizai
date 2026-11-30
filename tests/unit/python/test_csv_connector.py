@@ -58,6 +58,23 @@ class CsvConnectorTests(unittest.TestCase):
         self.assertEqual(whole['名前'].tolist(), ['一', '二', '三'])
         pd.testing.assert_frame_equal(chunks, whole)
 
+    def test_literal_double_pipe_is_quote_aware_in_read_write_and_preview(self):
+        import pandas as pd
+        from zizai.connector_forms.csv.preview import read_preview_rows
+
+        source = self.directory / 'double-pipe-input.csv'
+        source.write_bytes('説明行\r\n名前||値\r\n除外||999\r\n"東京||本店"||"A""B\r\nC"\r\n'
+                           '単一|パイプ||20\r\n'.encode('utf-8-sig'))
+        expected = [['名前', '値'], ['除外', '999'], ['東京||本店', 'A"B\r\nC'], ['単一|パイプ', '20']]
+        preview = read_preview_rows(source, {'encoding': 'utf-8', 'delimiter': '||'}, max_rows=5, max_cols=2)
+        self.assertEqual(preview, [['説明行'], *expected])
+        frame = self.read_csv(source, delimiter='||', header_row=2, data_start_row=4, chunk_size=1)
+        self.assertEqual(frame.values.tolist(), expected[2:])
+        output = self.directory / 'double-pipe.csv'
+        self.write_csv(frame, output, delimiter='||')
+        self.assertIn('"東京||本店"||"A""B', output.read_text(encoding='utf-8-sig'))
+        pd.testing.assert_frame_equal(self.read_csv(output, delimiter='||'), frame)
+
     def test_schema_selects_renames_and_converts_integer_and_dates(self):
         path = self.fixture('数量,日付,除外\n1,2026年11月15日,x\n2,45292,y\n')
         schema = [{'origin_name': '数量', 'new_name': 'count', 'ziz_datatype': 'INT64'},

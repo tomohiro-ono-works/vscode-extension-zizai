@@ -27,10 +27,20 @@ class SQLiteStore(Store):
     transaction_aware = True
     graph_aware = False
 
-    def open(self, configuration, create=False):
+    def open(self, configuration, create=False, *, read_only=False):
         path = Path(configuration).resolve()
+        if create and read_only:
+            raise ValueError('読み取り専用ではグラフを作成できません。')
         if not create and not path.is_file():
             return NO_STORE
+        if read_only:
+            self.db = sqlite3.connect(path.as_uri() + '?mode=ro', uri=True)
+            try:
+                self.db.execute('BEGIN')
+            except sqlite3.Error:
+                self.db.close()
+                raise
+            return VALID_STORE
         if create:
             path.parent.mkdir(parents=True, exist_ok=True)
         self.db = sqlite3.connect(path)

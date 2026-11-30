@@ -8,13 +8,14 @@ from rdflib.plugins.sparql.parser import parseQuery
 from rdflib.plugins.sparql.parserutils import CompValue
 from pyparsing import ParseResults
 from knowledge_store import SQLiteStore
+from knowledge_dependencies import dependency_roots, dependency_uri as _dependency_uri, traverse_dependencies
 
 @contextmanager
-def open_graph(db_file, graph_uri="urn:zizai:knowledge", create=False):
+def open_graph(db_file, graph_uri="urn:zizai:knowledge", create=False, *, read_only=False):
     if not create and not Path(db_file).is_file():
         raise FileNotFoundError(db_file)
     store = SQLiteStore()
-    store.open(db_file, create=create)
+    store.open(db_file, create=create, read_only=read_only)
     try:
         graph = Graph(store=store, identifier=URIRef(graph_uri))
         yield graph
@@ -29,6 +30,22 @@ def create_graph(db_file, graph_uri="urn:zizai:knowledge"):
     with open_graph(db_file, graph_uri, create=True):
         pass
     return pd.DataFrame([{"db_file": str(db_file), "graph_uri": graph_uri}])
+
+
+def resolve_dependencies(db_file, *, graph_uri, root_uris, dependency_uri, registration_uri=None,
+                         max_depth=100, max_nodes=10000, max_edges=50000):
+    """Return the reachable nodes, edges, dependency order, and detected problems."""
+    roots = dependency_roots(root_uris)
+    relation = _dependency_uri(dependency_uri, '依存関係')
+    graph_id = _dependency_uri(graph_uri, 'グラフ')
+    registration = None if registration_uri is None else _dependency_uri(registration_uri, '登録確認')
+    for name, value, minimum in (('max_depth', max_depth, 0), ('max_nodes', max_nodes, 1),
+                                 ('max_edges', max_edges, 1)):
+        if type(value) is not int or value < minimum:
+            raise ValueError(f'{name} は {minimum} 以上の整数にしてください。')
+    with open_graph(db_file, graph_id, read_only=True) as graph:
+        return traverse_dependencies(graph, roots, relation, registration, max_depth=max_depth,
+                                     max_nodes=max_nodes, max_edges=max_edges)
 
 def _term(value):
     from rdflib import URIRef, BNode, Literal

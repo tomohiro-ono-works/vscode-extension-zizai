@@ -47,6 +47,23 @@ connectors:
           input_variable: {label: 入力DataFrame, type: text, required: true}
           output_variable: {label: 出力変数, type: text, default: reshaped_df, required: true}
           operations: {label: 構造変更の設定, type: textarea, required: true}
+      validate_integrity:
+        label: データの整合性を検証
+        generation: dataintegration.validate_integrity
+        fields:
+          input_variable: {label: 入力DataFrame, type: text, required: true}
+          check: {label: 検証方法, type: choice, choices: [primary_key, foreign_key, quantity, group_total], default: primary_key, required: true}
+          columns: {label: 対象列（1行に1列。数量条件では数量列1つ）, type: textarea, required: true}
+          reference_variable: {label: 参照先DataFrame, type: text}
+          reference_columns: {label: 参照先キー列（入力と同じ順で1行に1列）, type: textarea}
+          allow_null: {label: 入力のNULLを許可する, type: checkbox}
+          minimum: {label: 下限（任意）, type: text}
+          minimum_inclusive: {label: 下限と同じ値を許可する, type: checkbox, default: true}
+          maximum: {label: 上限（任意）, type: text}
+          maximum_inclusive: {label: 上限と同じ値を許可する, type: checkbox, default: true}
+          quantity_column: {label: 入力の集計対象列, type: text}
+          reference_quantity_column: {label: 参照先の集計対象列, type: text}
+          output_variable: {label: 検証結果の変数名, type: text, default: integrity_df, required: true}
       replace_fields_forrenamelist:
         label: RENAMEリストで列名変更
         generation: dataintegration.replace_fields_forrenamelist

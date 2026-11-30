@@ -4,6 +4,7 @@ from pathlib import Path
 import keyword
 import re
 from string import Formatter
+from xml.etree.ElementTree import ParseError, fromstring
 from .connector_forms import form_ids, generation_support
 from .core.connector_config import get_connector_directory, get_enabled_connector_folders
 
@@ -147,6 +148,24 @@ def parse_definition(text):
     return data
 
 
+def _read_connector_icon(path):
+    try:
+        if not path.is_file() or path.resolve().parent != path.parent:
+            return None
+        with path.open('rb') as stream:
+            data = stream.read(MAX_BYTES + 1)
+        if len(data) > MAX_BYTES:
+            return None
+        text = data.decode('utf-8-sig')
+        if '<!DOCTYPE' in text:
+            return None
+        if fromstring(text).tag == '{http://www.w3.org/2000/svg}svg':
+            return data
+    except (OSError, RuntimeError, UnicodeDecodeError, ParseError):
+        return None
+    return None
+
+
 def _load_file(path):
     path = Path(path).expanduser().resolve()
     with path.open('rb') as stream:
@@ -154,7 +173,10 @@ def _load_file(path):
     if len(raw) > MAX_BYTES:
         raise ValueError('設定ファイルは1MiB以下にしてください。')
     data = parse_definition(raw.decode('utf-8'))
-    for connector in data['connectors'].values():
+    for connector_id, connector in data['connectors'].items():
+        icon = _read_connector_icon(path.with_name(f'{connector_id}_icon.svg'))
+        if icon is not None:
+            connector['icon'] = icon
         if 'module_file' in connector:
             module = (path.parent / connector['module_file']).resolve()
             if module.parent != path.parent:

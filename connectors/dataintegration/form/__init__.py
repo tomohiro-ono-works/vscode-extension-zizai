@@ -5,5 +5,9 @@ FILE_PATH_GENERATIONS = ('dataintegration.replace_fields_forrenamelist',)
 
 
 def form_controls(form):
-    from .ui import Controls
+    from .dataintegration_codegen import INTEGRITY
+    from .ui import Controls, IntegrityControls
+
+    if form.model.generation == INTEGRITY:
+        return IntegrityControls(form)
     return Controls(form)

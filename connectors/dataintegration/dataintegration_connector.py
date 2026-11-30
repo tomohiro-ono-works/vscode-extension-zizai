@@ -7,6 +7,7 @@ import re
 import string
 
 import pandas as pd
+from dataintegration_integrity import validate_integrity
 
 from zizai.core.tabular import TabularOperations
 from zizai.core.type_registry import build_dataframe_schema, resolve_pandas_type

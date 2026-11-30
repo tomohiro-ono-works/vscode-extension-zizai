@@ -136,8 +136,10 @@ class form_controls(BaseControls):
         }
         rows = []
         self.help_widgets = {}
-        for name, row in zip(form.field_widgets, form._field_rows(()), strict=True):
-            if name in help_text:
+        for row in form._field_rows(()):
+            for name in help_text:
+                if form.field_widgets.get(name) is not row:
+                    continue
                 hint = form._widgets.HTML(value=escape(help_text[name]))
                 self.help_widgets[name] = hint
                 form._dynamic.append(hint)

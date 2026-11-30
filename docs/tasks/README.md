@@ -10,6 +10,12 @@
 
 ## 新方式のTask
 
+- [TASK-042 / #153：Knowledgeに依存先の再帰取得・依存順の決定を追加する](https://github.com/tomohiro-ono-works/vscode-extension-zizai/issues/153)
+
+- [TASK-041 / #152：データ統合に主キー・外部キー・数量の整合性検証を追加する](https://github.com/tomohiro-ono-works/vscode-extension-zizai/issues/152)
+
+- [TASK-040 / #151：フォームから回数・DataFrame行の繰り返し文を生成する](https://github.com/tomohiro-ono-works/vscode-extension-zizai/issues/151)
+
 - [TASK-039 / #143：コネクタのフォーム登録をフォルダー構成から自動化する](https://github.com/tomohiro-ono-works/vscode-extension-zizai/issues/143)
 
 - [TASK-038 / #141：セットアップNotebookでコネクタ選択とbuildの片付けを行う](https://github.com/tomohiro-ono-works/vscode-extension-zizai/issues/141)

@@ -89,9 +89,17 @@ class NotebookForm:
         self.row_preview_button = None
         self._row_preview = None
         layout = lambda: widgets.Layout(flex='1 1 180px', min_width='150px')
-        self.connector = widgets.Dropdown(description='コネクタ', options=[('選択してください', None)] + [
-            (entry['label'], key) for key, entry in definition['connectors'].items()], layout=layout())
-        self.action = widgets.Dropdown(description='アクション', options=[('選択してください', None)], disabled=True, layout=layout())
+        options = [('選択してください', None)] + [
+            (entry['label'], key) for key, entry in definition['connectors'].items()]
+        icons = {key: entry['icon'] for key, entry in definition['connectors'].items() if 'icon' in entry}
+        if icons:
+            from .connector_forms.connector_dropdown import ConnectorDropdown
+
+            self.connector = ConnectorDropdown('コネクタ', options, icons, layout=layout())
+        else:
+            self.connector = widgets.Dropdown(description='コネクタ', options=options, layout=layout())
+        self.action = widgets.Dropdown(description='アクション', options=[('選択してください', None)],
+                                       index=0, disabled=True, layout=layout())
         self.generate_button = widgets.Button(description='コード生成', disabled=True, button_style='primary')
         self.generate_button.add_class('zizai-generate')
         self.copy_button = widgets.Button(description='コードをコピー', disabled=True, icon='copy')
@@ -99,9 +107,9 @@ class NotebookForm:
         self.code_actions = widgets.HBox([self.generate_button, self.copy_button],
                                          layout=widgets.Layout(flex_flow='row wrap'))
         self.code_actions.add_class('zizai-code-actions')
-        self.toolbar = widgets.HBox(layout=widgets.Layout(display='flex', flex_flow='row wrap', align_items='center'))
+        self.toolbar = widgets.HBox(layout=widgets.Layout(display='flex', flex_flow='row wrap', align_items='flex-start'))
         self.toolbar.add_class('zizai-toolbar')
-        self.details = widgets.VBox()
+        self.details = widgets.VBox(layout=widgets.Layout(display='grid'))
         self.details.add_class('zizai-details')
         self.message = widgets.HTML()
         self.generated = widgets.HTML()
@@ -154,15 +162,17 @@ class NotebookForm:
         try:
             options = [('選択してください', None)] + [
                 (entry['label'], key) for key, entry in self.model.actions.items()]
+            # A value of None is also ipywidgets' sentinel for a blank selection.
+            action_index = next(index for index, (_, key) in enumerate(options) if key == self.model.action)
             if self.action.options != tuple(options):
                 # A queued frontend index belongs to the old candidate list.
                 # Give the new list its own comm rather than reinterpreting it.
                 previous = self.action
                 self.action = widgets.Dropdown(description='アクション', options=options,
-                                               value=self.model.action, layout=previous.layout)
+                                               index=action_index, layout=previous.layout)
                 self.action.observe(self._action_changed, names='value')
                 previous.close()
-            self.action.value = self.model.action
+            self.action.index = action_index
             self.action.disabled = not bool(self.model.actions)
             for widget in self._dynamic:
                 widget.close()
@@ -229,10 +239,35 @@ class NotebookForm:
             return widgets.Checkbox(description=label, value=value, indent=False)
         return widgets.Text(description=label, value=value, continuous_update=True)
 
-    def _field_rows(self, pairs):
+    def _mark_field_size(self, name, widget):
+        kind = self.model.fields[name]['type']
+        if (kind in {'textarea', 'file', 'file_list', 'folder'} or
+                isinstance(widget, self._widgets.ToggleButtons) or name.endswith(('_uri', '_file', '_path', '_folder')) or
+                name in {'filename', 'output_target', 'embedding_model'}):
+            return
+        names = {'bucket_name', 'collection_name', 'dataset_id', 'db_file_name', 'destination_file_name',
+                 'object_name', 'sheet_name', 'table_id', 'table_name', 'rank_column', 'score_column'}
+        if name not in names or isinstance(widget, self._widgets.Dropdown):
+            widget.add_class('zizai-half-field')
+
+    def _paired_row(self, *items):
+        widgets = self._widgets
+        for item in items:
+            item.layout.flex = '1 1 240px'
+            item.layout.min_width = '0'
+        row = widgets.HBox(items, layout=widgets.Layout(flex_flow='row wrap', width='100%'))
+        row.add_class('zizai-pair')
+        self._dynamic.append(row)
+        return row
+
+    def _field_rows(self, pairs, *, pair_dataframes=True):
         widgets = self._widgets
         fields = self.field_widgets
         paired = {left: right for left, right in pairs if left in fields and right in fields}
+        data_fields = ('input_variable', 'output_variable')
+        if (pair_dataframes and all(name in fields for name in data_fields)
+                and not set(data_fields).intersection((*paired, *paired.values()))):
+            paired['input_variable'] = 'output_variable'
         rows = []
         for name, widget in fields.items():
             if name in self.browse_buttons:
@@ -249,15 +284,12 @@ class NotebookForm:
                 row = widgets.HBox(controls, layout=widgets.Layout(width='100%', align_items='flex-end'))
                 row.add_class('zizai-folder-row')
             elif name in paired:
-                pair = [widget, fields[paired[name]]]
-                for item in pair:
-                    item.layout.flex = '1 1 240px'
-                    item.layout.min_width = '0'
-                row = widgets.HBox(pair, layout=widgets.Layout(flex_flow='row wrap', width='100%'))
-                row.add_class('zizai-pair')
+                rows.append(self._paired_row(widget, fields[paired[name]]))
+                continue
             elif name in paired.values():
                 continue
             else:
+                self._mark_field_size(name, widget)
                 rows.append(widget)
                 continue
             self._dynamic.append(row)
@@ -404,6 +436,15 @@ def load_ipython_extension(ipython):
             raise ValueError('%ziz_form または %ziz_form "設定ファイルのパス" を指定してください。')
         show_form(args[0] if args else None)
 
+    @no_var_expand
+    def export_python(line):
+        from .notebook_export import export_notebook
+
+        if line.strip():
+            raise ValueError('%export は引数なしで実行してください。')
+        output = export_notebook(ipython.user_ns.get('__vsc_ipynb_file__'))
+        print(f'Pythonファイルを書き出しました: {output}')
+
     def continued_header(callback):
         @no_var_expand
         def invoke(line, cell=None):
@@ -435,15 +476,27 @@ def load_ipython_extension(ipython):
             show_form(connector=identifier)
         return continued_header(invoke) if sql else invoke
 
-    shortcuts = {'ziz_form': ('line', open_form), 'form': ('line', open_form)}
+    def connector_line_magic(identifier, callback):
+        @no_var_expand
+        def invoke(line):
+            if not line.strip():
+                return show_form(connector=identifier)
+            return callback(line, ipython.user_ns)
+        return invoke
+
+    shortcuts = {'ziz_form': ('line', open_form), 'form': ('line', open_form),
+                 'export': ('line', export_python)}
     for identifier in form_ids():
         support = form_support(identifier)
         name = getattr(support, 'MAGIC_NAME', None)
         if name:
             if name in shortcuts:
                 raise ValueError(f'%{name}のコネクタ定義が重複しています。')
+            line_magic = getattr(support, 'run_line_magic', None)
             cell_magic = getattr(support, 'run_cell_magic', None)
-            if cell_magic is None:
+            if line_magic is not None:
+                shortcuts[name] = ('line', connector_line_magic(identifier, line_magic))
+            elif cell_magic is None:
                 shortcuts[name] = ('line_cell', connector_magic(identifier, hasattr(support, 'SQL_CONNECTION')))
             else:
                 shortcuts[name] = ('cell', continued_header(cell_magic))

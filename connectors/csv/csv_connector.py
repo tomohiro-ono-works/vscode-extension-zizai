@@ -5,9 +5,12 @@ tomohiro-ono-works/zizai@64a1be160c06f4a6924b2fcdb6d007f22b1fce78.
 The data operations are preserved; Engine/context lookup and callbacks are
 replaced by direct arguments, return values, and normal Python exceptions.
 """
+import csv
 import os
+from tempfile import TemporaryFile
 
 import pandas as pd
+from zizai.core.csv_delimiters import INTERNAL_SEPARATOR, normalize_delimiter, replace_separators
 from zizai.core.tabular import TabularOperations as _Tables
 
 DEFAULT_CHUNK_SIZE = 50000
@@ -17,11 +20,6 @@ def _path(value, name):
     if value is None or value == '':
         raise ValueError(f'{name} は必須です。')
     return _Tables.normalize_file_path(os.fspath(value))
-
-
-def _delimiter(value):
-    text = str(value or ',')
-    return '\t' if text in ('\\t', 'tab', 'TAB') else text
 
 
 def _chunk_size(value):
@@ -48,6 +46,14 @@ def _usecols(schema):
     return names or None
 
 
+def _read_frame(source, size, options):
+    if not size:
+        return pd.read_csv(source, **options)
+    with pd.read_csv(source, chunksize=size, **options) as reader:
+        chunks = list(reader)
+    return pd.concat(chunks, ignore_index=True) if chunks else pd.DataFrame()
+
+
 def read_csv(file_path, *, encoding='utf-8', delimiter=',', header_row=1,
              data_start_row=2, chunk_size=DEFAULT_CHUNK_SIZE, schema=None,
              date_cleansing=True):
@@ -65,15 +71,19 @@ def read_csv(file_path, *, encoding='utf-8', delimiter=',', header_row=1,
     skiprows = list(range(header_row, data_start_row - 1)) if data_start_row > header_row + 1 else None
     columns = _usecols(schema)
     size = _chunk_size(chunk_size)
-    kwargs = dict(encoding=encoding, sep=_delimiter(delimiter), header=header_row - 1,
+    separator = normalize_delimiter(delimiter)
+    kwargs = dict(encoding=encoding, sep=separator, header=header_row - 1,
                   skiprows=skiprows, dtype=object, usecols=columns)
     try:
-        if size:
-            with pd.read_csv(path, chunksize=size, **kwargs) as reader:
-                chunks = list(reader)
-            frame = pd.concat(chunks, ignore_index=True) if chunks else pd.DataFrame()
+        if len(separator) == 1:
+            frame = _read_frame(path, size, kwargs)
         else:
-            frame = pd.read_csv(path, **kwargs)
+            source_encoding = 'utf-8-sig' if encoding == 'utf-8' else encoding
+            with (open(path, encoding=source_encoding, newline='') as source,
+                  TemporaryFile(mode='w+', encoding='utf-8', newline='') as converted):
+                converted.writelines(replace_separators(source, separator, INTERNAL_SEPARATOR))
+                converted.seek(0)
+                frame = _read_frame(converted, size, {**kwargs, 'encoding': 'utf-8', 'sep': INTERNAL_SEPARATOR})
     except pd.errors.EmptyDataError:
         frame = pd.DataFrame()
     except ValueError as error:
@@ -98,5 +108,15 @@ def write_csv(data, output_path, *, encoding='utf-8-sig', delimiter=',', schema=
         raise ValueError('データが空です')
     if schema is not None and str(schema).strip():
         frame = _Tables.apply_schema_to_dataframe(frame, _Tables.parse_schema_definition(schema))
-    frame.to_csv(path, index=False, encoding=encoding, sep=_delimiter(delimiter))
+    separator = normalize_delimiter(delimiter)
+    if len(separator) == 1:
+        frame.to_csv(path, index=False, encoding=encoding, sep=separator)
+    else:
+        # A field containing the literal separator must remain quoted when the
+        # internal separator is replaced in the serialized records.
+        with TemporaryFile(mode='w+', encoding=encoding, newline='') as converted:
+            frame.to_csv(converted, index=False, sep=INTERNAL_SEPARATOR, quoting=csv.QUOTE_ALL)
+            converted.seek(0)
+            with open(path, 'w', encoding=encoding, newline='') as output:
+                output.writelines(replace_separators(converted, INTERNAL_SEPARATOR, separator))
     return f'CSV保存完了: {path}'

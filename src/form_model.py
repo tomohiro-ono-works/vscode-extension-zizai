@@ -96,9 +96,9 @@ class FormModel:
         if not self.is_placeholder:
             connector = self.definition['connectors'][self.connector]
             kind = self.actions[self.action]['generation']
-            generate_code = generation_support(kind).generate
-            code = generate_code(kind, self.values, connector.get('module_path'))
-            if code.startswith('%%'):
+            support = generation_support(kind)
+            code = support.generate(kind, self.values, connector.get('module_path'))
+            if code.startswith('%%') or kind in getattr(support, 'VERBATIM_GENERATION', ()):
                 return code
             return describe_generated_variables(format_python_calls(code), self.fields, self.values,
                                                 self.actions[self.action]['label'])

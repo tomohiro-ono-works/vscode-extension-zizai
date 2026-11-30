@@ -1,5 +1,6 @@
 """Generate data integration calls from the Notebook form."""
 import ast
+from decimal import Decimal, InvalidOperation
 import json
 import unicodedata
 
@@ -13,6 +14,11 @@ COLUMN_OPERATIONS = 'dataintegration.apply_column_operations'
 VALUE_OPERATIONS = 'dataintegration.apply_value_operations'
 ROW_OPERATIONS = 'dataintegration.filter_rows'
 DATA_OPERATIONS = 'dataintegration.apply_data_operations'
+INTEGRITY = 'dataintegration.validate_integrity'
+INTEGRITY_CHECKS = {
+    'primary_key': '主キー', 'foreign_key': '外部キー',
+    'quantity': '数量の条件', 'group_total': 'キー別合計の比較',
+}
 DATAFRAME_OPERATIONS = {
     COLUMN_OPERATIONS: 'apply_column_operations',
     VALUE_OPERATIONS: 'apply_value_operations',
@@ -24,7 +30,71 @@ GENERATION_FIELDS = {
     'dataintegration.replace_fields_forrenamelist': {
         'folder', 'filename', 'input_variable', 'output_variable', 'exclude_japanese_columns', *PRE_FLAGS,
     },
+    INTEGRITY: {
+        'input_variable', 'check', 'columns', 'reference_variable', 'reference_columns', 'allow_null',
+        'minimum', 'minimum_inclusive', 'maximum', 'maximum_inclusive', 'quantity_column',
+        'reference_quantity_column', 'output_variable',
+    },
 }
+
+
+def _columns(values, key):
+    columns = [line.strip() for line in _text(values, key, required=True).splitlines() if line.strip()]
+    if len(columns) != len(set(columns)):
+        raise ValueError('対象列を重複なく指定してください。')
+    return tuple(columns)
+
+
+def _bound(values, field):
+    bound = _text(values, field).strip()
+    if not bound:
+        return None
+    try:
+        if Decimal(bound).is_finite():
+            return bound
+    except InvalidOperation:
+        pass
+    raise ValueError('数量の下限と上限には数値を入力してください。')
+
+
+def _generate_integrity(values, module_path, incoming, output):
+    check = values.get('check')
+    if check not in INTEGRITY_CHECKS:
+        raise ValueError('検証方法を選択してください。')
+    columns = _columns(values, 'columns')
+    parameters = {'check': check, 'columns': columns}
+    references = {}
+    if check in {'foreign_key', 'group_total'}:
+        references['reference'] = _identifier(values, 'reference_variable')
+        parameters['reference_columns'] = _columns(values, 'reference_columns')
+        if len(parameters['reference_columns']) != len(columns):
+            raise ValueError('入力と参照先でキーの列数をそろえてください。')
+    if check in {'foreign_key', 'quantity'}:
+        parameters['allow_null'] = values['allow_null']
+    if check == 'group_total':
+        for field in ('quantity_column', 'reference_quantity_column'):
+            parameters[field] = _text(values, field, required=True).strip()
+    if check == 'quantity':
+        if len(columns) != 1:
+            raise ValueError('数量条件では数量列を1つ指定してください。')
+        minimum, maximum = _bound(values, 'minimum'), _bound(values, 'maximum')
+        if minimum is not None and maximum is not None and Decimal(minimum) > Decimal(maximum):
+            raise ValueError('下限は上限以下にしてください。')
+        for field, value in (('minimum', minimum), ('maximum', maximum)):
+            if value is not None:
+                parameters[field] = value
+                parameters[field + '_inclusive'] = values[field + '_inclusive']
+    if unicodedata.normalize('NFKC', output) in {
+        unicodedata.normalize('NFKC', name) for name in (incoming, *references.values())
+    }:
+        raise ValueError('入力・参照先と出力には別の変数名を指定してください。')
+    arguments = [
+        ast.keyword(arg=name, value=ast.Name(id=value, ctx=ast.Load()))
+        for name, value in {'data': incoming, **references}.items()
+    ]
+    arguments.extend(ast.keyword(arg=name, value=ast.Constant(value)) for name, value in parameters.items())
+    return render_call(module_name_for(module_path), 'validate_integrity', arguments, output, reading=True,
+                       direct_variables=True)
 
 
 def generate_dataintegration(kind, values, module_path):
@@ -32,6 +102,8 @@ def generate_dataintegration(kind, values, module_path):
         raise ValueError('未対応のデータ統合操作です。')
     incoming = _identifier(values, 'input_variable')
     output = _identifier(values, 'output_variable')
+    if kind == INTEGRITY:
+        return _generate_integrity(values, module_path, incoming, output)
     if kind in TABLE_ACTIONS:
         try:
             settings = json.loads(_text(values, 'operations', required=True))

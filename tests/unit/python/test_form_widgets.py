@@ -1,14 +1,123 @@
 """Real widget backend and magic wiring; not browser/native-dialog UI tests."""
+from base64 import b64encode
 from pathlib import Path
 import tempfile
 import unittest
 from unittest.mock import patch
 
-from zizai.form_definition import sample_definition
+from zizai.form_definition import load_definition, sample_definition
 from zizai.forms import NotebookForm, create_form, load_ipython_extension
 
 
 class FormWidgetTests(unittest.TestCase):
+    def test_common_layout_distinguishes_full_width_and_compact_fields(self):
+        catalog = Path(__file__).resolve().parents[3] / 'connectors'
+        form = create_form(catalog, connector='knowledge', namespace={})
+        self.addCleanup(form.close)
+        form.action.value = 'resolve_dependencies'
+        fields = form.field_widgets
+        self.assertEqual(form.details.layout.display, 'grid')
+        for name in ('graph_uri', 'root_uris', 'dependency_uri', 'registration_uri', 'db_file'):
+            self.assertNotIn('zizai-half-field', fields[name]._dom_classes)
+        for name in ('max_depth', 'max_nodes', 'output_variable'):
+            self.assertIn('zizai-half-field', fields[name]._dom_classes)
+
+    def test_csv_delimiter_is_an_editable_dropdown_in_the_input_form(self):
+        from ipywidgets import Combobox
+        catalog = Path(__file__).resolve().parents[3] / 'connectors'
+        form = create_form(catalog, connector='csv', namespace={})
+        self.addCleanup(form.close)
+        for action in ('import', 'export'):
+            form.action.value = action
+            picker = form.field_widgets['delimiter']
+            self.assertIsInstance(picker, Combobox)
+            self.assertEqual(picker.options, (',', r'\t', '|', '||'))
+            self.assertFalse(picker.ensure_option)
+            picker.value = ';'
+            self.assertEqual(form.model.values['delimiter'], ';')
+
+    def test_join_places_left_and_right_dataframe_fields_in_the_same_row(self):
+        import pandas as pd
+
+        catalog = Path(__file__).resolve().parents[3] / 'connectors'
+        namespace = {'left_df': pd.DataFrame({'id': [1]}), 'right_df': pd.DataFrame({'id': [1]})}
+        form = create_form(catalog, connector='dataintegration', namespace=namespace)
+        self.addCleanup(form.close)
+        form.action.value = 'combine_frames'
+        left = form.field_widgets['input_variable']
+        left.value = 'left_df'
+        row = form.details.children[0]
+        self.assertIs(row.children[0], left)
+        right = row.children[1]
+        self.assertIn(('right_df', 'right_df'), right.options)
+        right.value = 'right_df'
+        self.assertIn('zizai-half-field', form.field_widgets['output_variable']._dom_classes)
+
+    def test_connector_dropdown_discovers_icons_and_selects_a_connector(self):
+        svg = b'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><circle r="3"/></svg>'
+        with tempfile.TemporaryDirectory() as folder:
+            catalog = Path(folder)
+            for name, label in [('demo', 'アイコンあり'), ('plain', 'アイコンなし'), ('invalid', '壊れたアイコン')]:
+                connector_path = catalog / name
+                connector_path.mkdir()
+                (connector_path / f'{name}_definition.yaml').write_text(
+                    f'version: 1\noutput_template: "{{connector}}.{{action}}"\nconnectors:\n'
+                    f'  {name}:\n    label: {label}\n    actions:\n      run:\n        label: 実行\n',
+                    encoding='utf-8',
+                )
+            (catalog / 'demo/demo_icon.svg').write_bytes(svg)
+            (catalog / 'invalid/invalid_icon.svg').write_text('<broken', encoding='utf-8')
+            definition = load_definition(catalog)
+            self.assertEqual(definition['connectors']['demo']['icon'], svg)
+            self.assertNotIn('icon', definition['connectors']['plain'])
+            self.assertNotIn('icon', definition['connectors']['invalid'])
+            form = create_form(catalog, connector='demo')
+            self.addCleanup(form.close)
+            picker = form.connector
+            self.assertEqual(picker.toggle.description, 'アイコンあり')
+            self.assertIn('data:image/svg+xml;base64,' + b64encode(svg).decode(), picker.styles.value)
+            self.assertEqual(picker.menu.layout.display, 'none')
+
+            picker.toggle.value = True
+            self.assertEqual(picker.menu.layout.display, '')
+            self.assertIn('zizai-connector-trigger-open', picker.toggle._dom_classes)
+            buttons = dict(zip((key for _, key in picker.options), picker.menu.children, strict=True))
+            buttons['plain'].click()
+            self.assertEqual(form.model.connector, 'plain')
+            self.assertEqual(picker.toggle.description, 'アイコンなし')
+            self.assertFalse(picker.toggle.value)
+            self.assertEqual(picker.menu.layout.display, 'none')
+            self.assertNotIn('zizai-connector-trigger-open', picker.toggle._dom_classes)
+            self.assertIn(('実行', 'run'), form.action.options)
+            self.assertEqual(form.action.get_state('index')['index'], 0)
+            self.assertEqual(form.action.label, '選択してください')
+            form.action.index = 1
+            self.assertEqual(form.model.action, 'run')
+            form.action.index = 0
+            self.assertIsNone(form.model.action)
+            self.assertEqual(form.action.get_state('index')['index'], 0)
+
+            picker.toggle.value = True
+            buttons[None].click()
+            self.assertIsNone(form.model.connector)
+            self.assertTrue(form.action.disabled)
+            self.assertEqual(form.action.get_state('index')['index'], 0)
+
+    def test_connector_option_styles_are_more_specific_than_shared_button_styles(self):
+        form = NotebookForm(sample_definition())
+        self.addCleanup(form.close)
+        option = '.zizai-form .zizai-connector-options button.zizai-connector-option'
+        self.assertIn(option + ' {', form.styles.value)
+        self.assertIn(option + ':hover:enabled {', form.styles.value)
+        self.assertIn(option + '-selected,', form.styles.value)
+
+    def test_sample_form_without_icons_uses_the_standard_dropdown(self):
+        import ipywidgets as widgets
+
+        form = NotebookForm(sample_definition())
+        self.addCleanup(form.close)
+        self.assertIsInstance(form.connector, widgets.Dropdown)
+
     def test_vector_actions_use_the_connector_owned_database_folder(self):
         form = self.make_form()
         form.connector.value = 'vector'

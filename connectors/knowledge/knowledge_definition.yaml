@@ -72,3 +72,16 @@ connectors:
         fields:
           db_file: {label: SQLiteファイル（絶対パス）, type: text, required: true}
           output_variable: {label: 出力変数, type: text, default: result, required: true}
+      resolve_dependencies:
+        label: 依存先と処理順を取得
+        generation: knowledge.resolve_dependencies
+        fields:
+          db_file: {label: SQLiteファイル, type: file, required: true}
+          graph_uri: {label: 対象グラフのURI, type: text, default: 'urn:zizai:knowledge', required: true}
+          root_uris: {label: 起点のURI（1行に1件）, type: textarea, required: true}
+          dependency_uri: {label: 依存関係のプロパティURI（依存元から依存先へ）, type: text, required: true}
+          registration_uri: {label: 登録済みの判定に使うプロパティURI（任意）, type: text}
+          max_depth: {label: 探索する深さの上限, type: integer, minimum: 0, default: 100}
+          max_nodes: {label: 探索するノード数の上限, type: integer, minimum: 1, default: 10000}
+          max_edges: {label: 探索する依存関係数の上限, type: integer, minimum: 1, default: 50000}
+          output_variable: {label: 探索結果の変数名, type: text, default: dependency_result, required: true}

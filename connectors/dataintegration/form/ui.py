@@ -7,8 +7,40 @@ from pathlib import Path
 
 from ...connector_codegen import module_name_for
 from ...connector_forms.controls import FormControls
-from .dataintegration_codegen import COLUMN_OPERATIONS, DATAFRAME_OPERATIONS, ROW_OPERATIONS, VALUE_OPERATIONS
-from .pandas_table_codegen import TABLE_ACTIONS
+from .dataintegration_codegen import (
+    COLUMN_OPERATIONS, DATAFRAME_OPERATIONS, INTEGRITY, INTEGRITY_CHECKS, ROW_OPERATIONS, VALUE_OPERATIONS,
+)
+from .pandas_table_codegen import COMBINE_FRAMES, TABLE_ACTIONS
+
+
+class IntegrityControls(FormControls):
+    def widget(self, name, label, value):
+        if name in {'input_variable', 'reference_variable'}:
+            return self.form._dataframe_picker(name, label)
+        if name == 'check':
+            choices = [(label, key) for key, label in INTEGRITY_CHECKS.items()]
+            return self.form._widgets.Dropdown(description=label, options=choices, value=value)
+        return None
+
+    def after_render(self):
+        check = self.form.model.values['check']
+        display = {
+            'reference_variable': check in {'foreign_key', 'group_total'},
+            'reference_columns': check in {'foreign_key', 'group_total'},
+            'allow_null': check in {'foreign_key', 'quantity'},
+            'minimum': check == 'quantity',
+            'minimum_inclusive': check == 'quantity',
+            'maximum': check == 'quantity',
+            'maximum_inclusive': check == 'quantity',
+            'quantity_column': check == 'group_total',
+            'reference_quantity_column': check == 'group_total',
+        }
+        for name, visible in display.items():
+            self.form.field_widgets[name].layout.display = '' if visible else 'none'
+
+    def value_changed(self, name, value):
+        if name == 'check':
+            self.after_render()
 
 
 class Controls(FormControls):
@@ -18,6 +50,7 @@ class Controls(FormControls):
         self.wide = kind in DATAFRAME_OPERATIONS or kind in TABLE_ACTIONS
         self._dataframe_editor = None
         self._dataframe_slot = None
+        self._join_inputs = None
 
     def skip_field(self, name):
         if self.wide and name == 'operations':
@@ -36,8 +69,15 @@ class Controls(FormControls):
         form = self.form
         self._dataframe_slot = form._widgets.VBox()
         form._dynamic.append(self._dataframe_slot)
+        if form.model.generation == COMBINE_FRAMES:
+            rows = form._field_rows((), pair_dataframes=False)
+            left = form.field_widgets['input_variable']
+            self._join_inputs = form._paired_row(left)
+            rows[rows.index(left)] = self._join_inputs
+        else:
+            rows = form._field_rows((('input_variable', 'output_variable'),))
         self._show_dataframe_editor(form.model.values['input_variable'])
-        return [*form._field_rows((('input_variable', 'output_variable'),)), self._dataframe_slot]
+        return [*rows, self._dataframe_slot]
 
     def value_changed(self, name, value):
         if name == 'input_variable' and self.wide:
@@ -79,6 +119,13 @@ class Controls(FormControls):
         except (ImportError, TypeError, ValueError, KeyError, OSError) as error:
             self._dataframe_slot.children = (widgets.HTML(f'<p role="alert">{escape(str(error))}</p>'),)
             return
+        if self._join_inputs is not None:
+            editor = self._dataframe_editor
+            editor.options_row.children = (editor.kind,)
+            right = editor.right
+            right.layout.flex = '1 1 240px'
+            right.layout.min_width = '0'
+            self._join_inputs.children = (self.form.field_widgets['input_variable'], right)
         self._dataframe_slot.children = (self._dataframe_editor.root,)
 
     def _create_connector_editor(self, name, generation):
@@ -102,6 +149,8 @@ class Controls(FormControls):
         self.form._value_changed('operations', json.dumps(operations, ensure_ascii=False) if operations else '')
 
     def _close_dataframe_editor(self):
+        if self._join_inputs is not None:
+            self._join_inputs.children = self._join_inputs.children[:1]
         if self._dataframe_slot is not None:
             previous = self._dataframe_slot.children
             self._dataframe_slot.children = ()

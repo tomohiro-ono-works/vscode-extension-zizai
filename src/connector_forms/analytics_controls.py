@@ -135,6 +135,7 @@ class AnalyticsControls(FormControls):
             form._invalid_fields.discard(field)
             picker = self._picker(field, previous.description)
             picker.layout = previous.layout
+            form._mark_field_size(field, picker)
             picker.observe(lambda change, key=field:
                            form._value_changed(key, change['new']), names='value')
             form.details.children = tuple(picker if item is previous else item
@@ -145,5 +146,5 @@ class AnalyticsControls(FormControls):
             previous.close()
 
     def rows(self):
-        # Column pickers are top-level rows, allowing safe replacement.
+        # Column pickers are direct children of the form grid.
         return self.form._field_rows(())
